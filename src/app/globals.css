@@ -1,0 +1,263 @@
+@import "tailwindcss";
+
+@theme {
+  --font-sans: var(--font-plex), system-ui, sans-serif;
+  --font-display: var(--font-mitr), var(--font-plex), sans-serif;
+}
+
+:root {
+  --ink: #1b2547;
+  --berry: #d62f43;
+  --pine: #1f7a4f;
+  --gold: #f4c152;
+  --ice: #9ad8f5;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: #0b1430;
+  color: var(--ink);
+  font-family: var(--font-sans);
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* ---------- พื้นผิว ---------- */
+.frost {
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.93), rgba(232, 243, 252, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 20px 50px -12px rgba(11, 20, 48, 0.45), inset 0 1px 0 #fff;
+  backdrop-filter: blur(14px);
+}
+.frost-pill {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 6px 18px -6px rgba(11, 20, 48, 0.35);
+  backdrop-filter: blur(10px);
+}
+.field {
+  width: 100%;
+  border-radius: 0.9rem;
+  border: 1.5px solid #d6e3f0;
+  background: #fff;
+  padding: 0.6rem 0.85rem;
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.field:focus {
+  border-color: var(--ice);
+  box-shadow: 0 0 0 3px rgba(154, 216, 245, 0.45);
+}
+.btn-soft {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  border-radius: 0.9rem;
+  background: rgba(255, 255, 255, 0.85);
+  padding: 0.5rem 0.6rem;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+  transition: background 0.15s, transform 0.15s;
+}
+.btn-soft:hover:not(:disabled) {
+  background: #fff;
+}
+.btn-soft:disabled {
+  opacity: 0.45;
+}
+.panel-label {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+}
+.panel-label input[type="range"] {
+  accent-color: var(--berry);
+}
+.checker {
+  background-color: #eaf3fb;
+  background-image: linear-gradient(45deg, #dde9f5 25%, transparent 25%), linear-gradient(-45deg, #dde9f5 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #dde9f5 75%), linear-gradient(-45deg, transparent 75%, #dde9f5 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+
+/* ---------- ลานหิมะ ---------- */
+.world-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.5) transparent;
+}
+.yard {
+  background:
+    radial-gradient(ellipse 60% 40% at 50% 30%, rgba(255, 255, 255, 0.7), transparent 70%),
+    linear-gradient(180deg, #f3f8fc 0%, #e4eef7 55%, #d5e3f0 100%);
+}
+.is-night .yard {
+  background:
+    radial-gradient(ellipse 40% 35% at 50% 35%, rgba(255, 214, 120, 0.28), transparent 70%),
+    linear-gradient(180deg, #a9b9d6 0%, #8a9cc0 60%, #75879f 100%);
+}
+.podium-block {
+  background: linear-gradient(180deg, #e04358, #a81f33);
+  box-shadow: inset 0 3px 0 rgba(255, 255, 255, 0.35), 0 6px 12px -4px rgba(0, 0, 0, 0.35);
+}
+.glass-dome {
+  border-radius: 50% 50% 12% 12% / 60% 60% 10% 10%;
+  background: radial-gradient(ellipse at 30% 25%, rgba(255, 255, 255, 0.65), rgba(190, 230, 255, 0.12) 45%, rgba(160, 210, 245, 0.25));
+  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  box-shadow: inset 0 0 14px rgba(255, 255, 255, 0.6), 0 0 16px rgba(154, 216, 245, 0.55);
+}
+.puddle {
+  border-radius: 50%;
+  background: radial-gradient(ellipse at 40% 40%, rgba(255, 255, 255, 0.85), rgba(154, 216, 245, 0.85) 40%, rgba(90, 160, 210, 0.7));
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
+  animation: puddle 3s ease-in-out infinite;
+}
+.snowball {
+  display: inline-block;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #e3eef8 55%, #a9c9e6);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.25);
+}
+.crosshair {
+  border: 3px dashed var(--berry);
+  border-radius: 50%;
+  animation: lock 1s ease-in-out infinite;
+}
+.crosshair::before,
+.crosshair::after {
+  content: "";
+  position: absolute;
+  background: var(--berry);
+  left: 50%;
+  top: -10px;
+  bottom: -10px;
+  width: 3px;
+  transform: translateX(-50%);
+  mask: linear-gradient(#000 0 14px, transparent 14px calc(100% - 14px), #000 calc(100% - 14px));
+}
+.crosshair::after {
+  transform: translateY(-50%) rotate(90deg);
+  top: 50%;
+  bottom: auto;
+  height: calc(100% + 20px);
+  left: calc(50% - 1.5px);
+}
+.drip {
+  position: absolute;
+  top: 55%;
+  width: 6px;
+  height: 9px;
+  border-radius: 50% 50% 50% 50% / 60% 60% 40% 40%;
+  background: #7cc4ef;
+  animation: drip 2s ease-in infinite;
+}
+
+/* ---------- รถไฟรอบต้นคริสต์มาส ---------- */
+.train-track {
+  position: absolute;
+  left: 20px;
+  right: 20px;
+  top: 18px;
+  height: 52px;
+  border-radius: 50%;
+  border: 3px dashed rgba(122, 74, 38, 0.55);
+}
+.train {
+  position: absolute;
+  left: 0;
+  top: 0;
+  font-size: 22px;
+  line-height: 1;
+  offset-path: path("M 150 72 A 130 26 0 1 1 150 20 A 130 26 0 1 1 150 72");
+  offset-rotate: 0deg;
+  animation: train 9s linear infinite;
+}
+
+/* ---------- แถบข่าว ---------- */
+.ticker-run {
+  left: 100%;
+  animation-name: ticker;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+/* ---------- keyframes ---------- */
+.wobble {
+  animation: wobble 3.2s ease-in-out infinite;
+}
+.hit-shake {
+  animation: shake 0.45s ease-in-out;
+}
+.dmg-float {
+  animation: float-up 1.3s ease-out forwards;
+}
+.twinkle {
+  animation: twinkle 1.4s ease-in-out infinite;
+}
+.twinkle-slow {
+  animation: twinkle 3.5s ease-in-out infinite;
+}
+.star-pulse {
+  animation: star-pulse 2.4s ease-in-out infinite;
+}
+
+@keyframes wobble {
+  0%, 100% { transform: rotate(-1.6deg); }
+  50% { transform: rotate(1.6deg); }
+}
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-7px) rotate(-4deg); }
+  40% { transform: translateX(6px) rotate(3deg); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(3px); }
+}
+@keyframes float-up {
+  0% { opacity: 0; transform: translate(-50%, 6px) scale(0.7); }
+  15% { opacity: 1; transform: translate(-50%, -6px) scale(1.15); }
+  100% { opacity: 0; transform: translate(-50%, -46px) scale(1); }
+}
+@keyframes twinkle {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.25; }
+}
+@keyframes star-pulse {
+  0%, 100% { transform: scale(1); }
+  50% { transform: scale(1.08); }
+}
+@keyframes drip {
+  0% { opacity: 0; transform: translateY(0) scale(0.6); }
+  20% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(42px) scale(1); }
+}
+@keyframes puddle {
+  0%, 100% { transform: translateX(-50%) scaleX(1); }
+  50% { transform: translateX(-50%) scaleX(1.05); }
+}
+@keyframes lock {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 1; }
+  50% { transform: scale(0.9) rotate(45deg); opacity: 0.75; }
+}
+@keyframes train {
+  from { offset-distance: 0%; }
+  to { offset-distance: 100%; }
+}
+@keyframes ticker {
+  from { transform: translateX(0); }
+  to { transform: translateX(calc(-100% - 100vw)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wobble, .twinkle, .twinkle-slow, .star-pulse, .train, .puddle, .drip {
+    animation: none;
+  }
+}
