@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 
 /** สุ่มแบบกำหนด seed ได้ (ให้ภาพเหมือนเดิมทุกครั้ง) */
 function rng(seed: number) {
@@ -78,7 +79,7 @@ function IsoBlock({ cx, top, u, W, D, H, night, seed, entrance, sign }: BlockPro
   for (let i = 0; i <= W * 2; i++) lip.push(P((i / (W * 2)) * W, D, H));
   for (let i = 1; i <= D * 2; i++) lip.push(P(W, D - (i / (D * 2)) * D, H));
 
-  const signAnchor = P(W / 2 - 2.3, D, H - 1.15);
+  const signAnchor = P(W / 2 - 4.7, D, H - 1.15);
   const doorL = P(W / 2 - 1.6, D, 0);
 
   return (
@@ -141,7 +142,7 @@ function IsoBlock({ cx, top, u, W, D, H, night, seed, entrance, sign }: BlockPro
       {sign && (
         <text
           transform={`matrix(0.866 0.5 0 1 ${signAnchor[0]} ${signAnchor[1]})`}
-          fontSize={u * 0.62}
+          fontSize={u * 0.46}
           fontWeight={800}
           letterSpacing={3}
           fill={night ? "#ffe9b5" : "#33415c"}
@@ -189,11 +190,40 @@ function Pine({ x, y, s, night }: { x: number; y: number; s: number; night: bool
   );
 }
 
-export default function OfficeScene({ night }: { night: boolean }) {
-  const [photo, setPhoto] = useState<{ day: boolean; night: boolean }>({ day: false, night: false });
+/** ฉาก 3D (three.js) โหลดเฉพาะฝั่ง client ระหว่างโหลดแสดงฉาก SVG ไปก่อน */
+const Office3D = dynamic(() => import("./Office3D"), {
+  ssr: false,
+  loading: () => (
+    <div className="absolute inset-x-0 top-0" style={{ height: "60%" }}>
+      <OfficeSceneSvg night={false} />
+    </div>
+  ),
+});
 
-  // ถ้ามีรูปเรนเดอร์ใน /public ให้ใช้รูปแทนฉาก SVG
+function hasWebGL() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+interface Props {
+  night: boolean;
+  /** โคนต้นคริสต์มาส เป็นสัดส่วนความสูงของโลก */
+  treeAnchorY?: number;
+  /** แจ้งว่าฉากหลังเป็น 3D เต็มจอ (true) หรือเป็นภาพแบนครึ่งบน (false) */
+  onBackdrop?: (is3d: boolean) => void;
+}
+
+export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop }: Props) {
+  const [photo, setPhoto] = useState<{ day: boolean; night: boolean }>({ day: false, night: false });
+  const [webgl, setWebgl] = useState<boolean | null>(null);
+
+  // ถ้ามีรูปเรนเดอร์ใน /public ให้ใช้รูปแทนฉาก 3D
   useEffect(() => {
+    setWebgl(hasWebGL());
     (["day", "night"] as const).forEach((m) => {
       const img = new Image();
       img.onload = () => setPhoto((p) => ({ ...p, [m]: true }));
@@ -201,23 +231,35 @@ export default function OfficeScene({ night }: { night: boolean }) {
     });
   }, []);
 
+  const usePhoto = night ? photo.night : photo.day;
+  const is3d = !usePhoto && !!webgl;
+  useEffect(() => onBackdrop?.(is3d), [is3d, onBackdrop]);
+
+  if (is3d) return <Office3D night={night} treeAnchorY={treeAnchorY} />;
+
+  // รูปถ่าย / SVG ใช้แค่ครึ่งบน (ลานด้านล่างเป็นพื้น CSS)
+  return (
+    <div className="absolute inset-x-0 top-0" style={{ height: "60%" }}>
+      {usePhoto ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={night ? "/office-night.png" : "/office-day.png"}
+          alt="ตึกบริษัท"
+          className="absolute inset-0 h-full w-full object-cover object-bottom"
+        />
+      ) : (
+        <OfficeSceneSvg night={night} />
+      )}
+    </div>
+  );
+}
+
+/** ฉากสำรองแบบ SVG (ใช้ระหว่างโหลด หรือเมื่อเครื่องไม่รองรับ WebGL) */
+function OfficeSceneSvg({ night }: { night: boolean }) {
   const stars = useMemo(() => {
     const r = rng(7);
     return Array.from({ length: 90 }, () => ({ x: r() * 1600, y: r() * 300, s: 0.6 + r() * 1.6, d: r() * 3 }));
   }, []);
-
-  const usePhoto = night ? photo.night : photo.day;
-
-  if (usePhoto) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={night ? "/office-night.png" : "/office-day.png"}
-        alt="ตึกบริษัท"
-        className="absolute inset-0 h-full w-full object-cover object-bottom"
-      />
-    );
-  }
 
   return (
     <svg viewBox="0 0 1600 520" preserveAspectRatio="xMidYMax slice" className="absolute inset-0 h-full w-full">
@@ -286,7 +328,7 @@ export default function OfficeScene({ night }: { night: boolean }) {
       <IsoBlock cx={1260} top={290} u={16} W={8} D={7} H={8} night={night} seed={9} />
 
       {/* ตึกหลัก */}
-      <IsoBlock cx={760} top={262} u={24} W={12} D={8} H={10} night={night} seed={21} entrance sign="SNOW HQ" />
+      <IsoBlock cx={760} top={262} u={24} W={12} D={8} H={10} night={night} seed={21} entrance sign="SEMED LIVINGCARE" />
 
       <rect y="478" width="1600" height="42" fill="url(#ground)" />
       <Pine x={90} y={494} s={1.1} night={night} />

@@ -34,6 +34,7 @@ export const keys = {
   inventory: (uuid: string) => `inventory:${uuid}`,
   santaClaim: (uuid: string) => `santa:claim:${uuid}`,
   pinFail: (id: string) => `pinfail:${id}`,
+  editCooldown: (id: string) => `edit:cooldown:${id}`,
 };
 
 export async function pushTicker(message: string) {

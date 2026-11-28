@@ -41,9 +41,12 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
     >
       {/* เงาที่พื้น / แอ่งน้ำละลาย */}
       {state === "melted" ? (
-        <div className="puddle absolute left-1/2" style={{ bottom: -width * 0.06, width: width * 1.25, height: width * 0.3 }} />
+        <>
+          <div className="snow-shadow absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.14, width: width * 1.5, height: width * 0.42 }} />
+          <div className="puddle absolute left-1/2" style={{ bottom: -width * 0.06, width: width * 1.25, height: width * 0.3 }} />
+        </>
       ) : (
-        <div className="absolute bottom-0 left-1/2 h-3 -translate-x-1/2 rounded-[50%] bg-slate-900/15 blur-[2px]" style={{ width: width * 0.7 }} />
+        <div className="snow-shadow absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.07, width: width * 1.05, height: width * 0.26 }} />
       )}
 
       <div
@@ -68,6 +71,11 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
           </>
         )}
       </div>
+
+      {/* กองหิมะนุ่มๆ พอกโคนตุ๊กตา ให้ดูยืนจมอยู่ในหิมะ */}
+      {state !== "melted" && (
+        <div className="snow-drift pointer-events-none absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.05, width: width * 0.72, height: width * 0.16 }} />
+      )}
 
       {dome && state !== "melted" && <div className="glass-dome pointer-events-none absolute -inset-x-[12%] -top-[8%] bottom-0" />}
       {s.has_shield && state !== "melted" && (

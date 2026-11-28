@@ -1,5 +1,7 @@
 "use client";
 
+import { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { TREE_LEVELS } from "@/lib/constants";
 
 const LIGHTS: [number, number][] = [
@@ -25,7 +27,30 @@ export function nextMilestone(count: number) {
   return { at: next, left: next - count, label };
 }
 
+const ChristmasTree3D = dynamic(() => import("./ChristmasTree3D"), { ssr: false });
+
+function hasWebGL() {
+  try {
+    const c = document.createElement("canvas");
+    return !!(c.getContext("webgl2") || c.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+/** ต้นคริสต์มาส 3D (three.js) ถ้าเครื่องไม่รองรับ WebGL ใช้ภาพ SVG แทน */
 export default function ChristmasTree({ count, night }: { count: number; night: boolean }) {
+  const [webgl, setWebgl] = useState(false);
+  useEffect(() => setWebgl(hasWebGL()), []);
+  if (!webgl) return <ChristmasTreeSvg count={count} night={night} />;
+  return (
+    <div className="relative" style={{ width: 300, height: 380 }}>
+      <ChristmasTree3D count={count} night={night} />
+    </div>
+  );
+}
+
+function ChristmasTreeSvg({ count, night }: { count: number; night: boolean }) {
   const lv = treeLevel(count);
   const green = night ? ["#14513a", "#186043", "#1d6e4c"] : ["#1f7a4f", "#24895a", "#2c9a66"];
 

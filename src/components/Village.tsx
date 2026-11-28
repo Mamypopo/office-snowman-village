@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Moon, Sun, Trophy, Plus, UserRound, Loader2 } from "lucide-react";
+import { Moon, Sun, Trophy, Plus, UserRound, Loader2, Images } from "lucide-react";
 import OfficeScene from "./OfficeScene";
 import ChristmasTree, { nextMilestone } from "./ChristmasTree";
 import Snowfall from "./Snowfall";
@@ -11,10 +11,12 @@ import Ticker from "./Ticker";
 import SnowmanSprite, { type HitFx } from "./SnowmanSprite";
 import SnowmanCard from "./SnowmanCard";
 import SnowmanStudio from "./SnowmanStudio";
+import SnowmanGallery from "./SnowmanGallery";
 import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
+import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadNight, saveIdentity, saveNight, uuidv4 } from "@/lib/client";
-import { EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS } from "@/lib/constants";
+import { depthScale, EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS, resolveLayout } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
@@ -40,6 +42,9 @@ type AttackResp = {
   owner_name: string;
 };
 
+/** z-index ตามความลึก (pos_y) ละเอียด 0.1% ตัวล่างบังตัวบนเสมอ */
+const zOf = (y: number) => 100 + Math.round(y * 10);
+
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export default function Village() {
@@ -51,6 +56,10 @@ export default function Village() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [studioOpen, setStudioOpen] = useState(false);
   const [boardOpen, setBoardOpen] = useState(false);
+  /** อัลบั้ม / ดูใกล้ๆ (startId = เปิดดูตัวนี้ทันที) */
+  const [gallery, setGallery] = useState<{ startId: string | null } | null>(null);
+  /** ตุ๊กตาที่กำลังแก้ไขในสตูดิโอ (null = ปั้นใหม่) */
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
@@ -61,6 +70,11 @@ export default function Village() {
   const [bursts, setBursts] = useState<{ key: number; x: number; y: number; emoji: string }[]>([]);
   const [santaTrigger, setSantaTrigger] = useState(0);
   const [yardScale, setYardScale] = useState(1);
+  const [demo, setDemo] = useState<number | null>(null);
+  /** ฉากหลังเป็น 3D เต็มจอหรือไม่ (ถ้าใช่ ลานต้องโปร่งใสให้เห็นพื้นหิมะ 3D) */
+  const [scene3d, setScene3d] = useState(false);
+  /** ตำแหน่งโคนต้นคริสต์มาส เป็นสัดส่วนความสูงของโลก (ให้ฉาก 3D วางลานหิน/วงแสงตรงนั้น) */
+  const [treeAnchorY, setTreeAnchorY] = useState(0.81);
 
   const worldRef = useRef<HTMLDivElement>(null);
   const yardRef = useRef<HTMLDivElement>(null);
@@ -72,6 +86,7 @@ export default function Village() {
   // ---------- เริ่มต้น: ตัวตน + โหมดกลางวัน/กลางคืน ----------
   useEffect(() => {
     setNight(loadNight());
+    setDemo(demoCount());
     const qs = new URLSearchParams(window.location.search);
     const qName = qs.get("name")?.trim().slice(0, 40);
     const qDept = qs.get("dept")?.trim().slice(0, 40);
@@ -138,6 +153,8 @@ export default function Village() {
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
       setYardScale(Math.min(1.25, Math.max(0.55, entry.contentRect.height / 430)));
+      const worldH = el.parentElement?.clientHeight ?? 0;
+      if (worldH > 0) setTreeAnchorY((el.offsetTop + el.offsetHeight * 0.46) / worldH);
     });
     ro.observe(el);
     return () => ro.disconnect();
@@ -356,8 +373,14 @@ export default function Village() {
     } else setStudioOpen(true);
   };
 
-  const spriteWidth = (s: PublicSnowman) => 100 * yardScale * (0.78 + 0.42 * (s.pos_y / 100));
-  const yardSnowmen = snowmen.filter((s) => !top3Ids.has(s.id));
+  const yardSnowmen = useMemo(() => snowmen.filter((s) => !top3Ids.has(s.id)), [snowmen, top3Ids]);
+  // ตำแหน่งที่ใช้แสดงผล: แยกตัวที่ทับกันออก (คำนวณใหม่เฉพาะเมื่อพิกัด/สถานะเปลี่ยน ไม่ใช่ทุกครั้งที่ HP เปลี่ยน)
+  const layoutKey = yardSnowmen.map((s) => `${s.id}:${s.pos_x}:${s.pos_y}:${s.status}`).join("|");
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const layout = useMemo(() => resolveLayout(yardSnowmen), [layoutKey]);
+  const posOf = (s: PublicSnowman) => layout.get(s.id) ?? { x: s.pos_x, y: s.pos_y };
+  // มิติความลึก: ตัวที่อยู่ไกล (บน) เล็กลงถึง 0.75x ตัวที่อยู่ใกล้จอ (ล่าง) ใหญ่ขึ้นถึง 1.1x
+  const spriteWidth = (s: PublicSnowman) => 100 * yardScale * depthScale(posOf(s).y);
   const podiumOrder = [top3[1], top3[0], top3[2]];
   const podiumH = [52, 74, 38];
 
@@ -390,6 +413,9 @@ export default function Village() {
         <button onClick={toggleNight} className="frost-pill rounded-2xl p-2.5 text-[var(--ink)]" aria-label="สลับกลางวัน/กลางคืน" title="สลับกลางวัน/กลางคืน">
           {night ? <Sun size={19} /> : <Moon size={19} />}
         </button>
+        <button onClick={() => setGallery({ startId: null })} className="frost-pill rounded-2xl p-2.5 text-[var(--ink)]" aria-label="อัลบั้มตุ๊กตา" title="อัลบั้มตุ๊กตา (ดูใกล้ๆ ทุกตัว)">
+          <Images size={19} />
+        </button>
         <button onClick={() => setBoardOpen(true)} className="frost-pill rounded-2xl p-2.5 text-[var(--ink)]" aria-label="ตารางจัดอันดับ" title="ตารางจัดอันดับ">
           <Trophy size={19} />
         </button>
@@ -411,21 +437,47 @@ export default function Village() {
       {loadError && (
         <div className="fixed left-1/2 top-16 z-[66] w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl bg-amber-50 px-4 py-2.5 text-center text-sm text-amber-900 shadow-lg">
           ⚠️ {loadError}
+          {demo === null && (
+            <button
+              onClick={() => gotoDemo(30)}
+              className="mt-2 block w-full rounded-xl bg-amber-200/70 px-3 py-1.5 font-semibold text-amber-950 hover:bg-amber-200"
+            >
+              🧪 ลองดูโหมดตัวอย่าง (ไม่ต้องต่อฐานข้อมูล)
+            </button>
+          )}
+        </div>
+      )}
+
+      {demo !== null && (
+        <div className="frost-pill fixed bottom-14 left-3 z-[66] flex flex-wrap items-center gap-1.5 rounded-2xl px-3 py-2 text-xs text-[var(--ink)] shadow-lg">
+          <span className="font-semibold">🧪 โหมดตัวอย่าง · จำนวนตุ๊กตา</span>
+          {DEMO_COUNTS.map((n) => (
+            <button
+              key={n}
+              onClick={() => gotoDemo(n)}
+              className={`rounded-lg px-2 py-1 font-semibold ${demo === n ? "bg-[var(--berry)] text-white" : "bg-white/70 hover:bg-white"}`}
+            >
+              {n}
+            </button>
+          ))}
+          <button onClick={() => gotoDemo(null)} className="rounded-lg bg-white/70 px-2 py-1 hover:bg-white">
+            ออก
+          </button>
         </div>
       )}
 
       {/* ---------- โลก (เลื่อนซ้าย-ขวาได้) ---------- */}
       <div ref={worldRef} className="world-scroll absolute inset-0 isolate overflow-x-auto overflow-y-hidden">
         <div className="relative h-full" style={{ width: "max(100vw, 1700px)" }}>
-          <div className="absolute inset-x-0 top-0" style={{ height: "60%" }}>
-            <OfficeScene night={night} />
+          <div className="absolute inset-0">
+            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} />
           </div>
 
-          <div ref={yardRef} className="yard absolute inset-x-0 bottom-11" style={{ top: "56%" }}>
+          <div ref={yardRef} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
             {/* ต้นคริสต์มาส */}
             <div
               className="absolute left-1/2"
-              style={{ top: "46%", transform: `translate(-50%, -100%) scale(${1.05 * yardScale})`, transformOrigin: "50% 100%", zIndex: 44 }}
+              style={{ top: "46%", transform: `translate(-50%, -100%) scale(${1.05 * yardScale})`, transformOrigin: "50% 100%", zIndex: zOf(46) }}
             >
               <ChristmasTree count={snowmen.length} night={night} />
             </div>
@@ -434,7 +486,7 @@ export default function Village() {
             {top3.length > 0 && (
               <div
                 className="absolute left-1/2 flex items-end gap-1"
-                style={{ top: "80%", transform: `translate(-50%, -100%) scale(${yardScale})`, transformOrigin: "50% 100%", zIndex: 82 }}
+                style={{ top: "80%", transform: `translate(-50%, -100%) scale(${yardScale})`, transformOrigin: "50% 100%", zIndex: zOf(80) }}
               >
                 {podiumOrder.map((s, i) => {
                   const rank = i === 1 ? 1 : i === 0 ? 2 : 3;
@@ -475,10 +527,11 @@ export default function Village() {
                 key={s.id}
                 className="absolute"
                 style={{
-                  left: `${s.pos_x}%`,
-                  top: `${s.pos_y}%`,
+                  left: `${posOf(s).x}%`,
+                  top: `${posOf(s).y}%`,
                   transform: "translate(-50%, -100%)",
-                  zIndex: Math.round(s.pos_y) + 10,
+                  // ตัวที่ยืนต่ำกว่า (ใกล้จอ) บังตัวที่อยู่สูงกว่า
+                  zIndex: zOf(posOf(s).y),
                 }}
               >
                 <SnowmanSprite
@@ -494,7 +547,7 @@ export default function Village() {
             {data && snowmen.length === 0 && (
               <button
                 onClick={() => setStudioOpen(true)}
-                className="frost absolute left-[28%] top-[45%] z-[90] -translate-x-1/2 rounded-3xl px-6 py-4 text-center shadow-xl"
+                className="frost absolute left-[28%] top-[45%] z-[2000] -translate-x-1/2 rounded-3xl px-6 py-4 text-center shadow-xl"
               >
                 <div className="font-display text-lg text-[var(--ink)]">ลานยังว่างอยู่เลย!</div>
                 <div className="text-sm text-slate-600">มาปั้นตุ๊กตาหิมะตัวแรกของบริษัทกัน ☃️</div>
@@ -582,6 +635,15 @@ export default function Village() {
             onRevive={(pin) => revive(selected, pin)}
             onShield={() => applyShield(selected)}
             onRevenge={() => revenge(selected)}
+            onZoom={() => {
+              setSelectedId(null);
+              setGallery({ startId: selected.id });
+            }}
+            onEdit={() => {
+              setSelectedId(null);
+              setEditingId(selected.id);
+              setStudioOpen(true);
+            }}
           />
         )}
       </AnimatePresence>
@@ -603,8 +665,13 @@ export default function Village() {
       <AnimatePresence>
         {studioOpen && identity && (
           <SnowmanStudio
+            key={editingId ?? "new"}
             identity={identity}
-            onClose={() => setStudioOpen(false)}
+            editing={editingId ? (snowmen.find((s) => s.id === editingId) ?? null) : null}
+            onClose={() => {
+              setStudioOpen(false);
+              setEditingId(null);
+            }}
             onIdentityChange={(i) => {
               saveIdentity(i);
               identityRef.current = i;
@@ -613,9 +680,35 @@ export default function Village() {
             onCreated={() => {
               setStudioOpen(false);
               scrollToMineNext.current = true;
-              showToast("☃️ ตุ๊กตาของคุณไปยืนหน้าตึกแล้ว!", "boom");
-              setSantaTrigger((t) => t + 1);
+              if (editingId) {
+                setEditingId(null);
+                showToast("✏️ บันทึกการแก้ไขแล้ว!", "ok");
+              } else {
+                showToast("☃️ ตุ๊กตาของคุณไปยืนหน้าตึกแล้ว!", "boom");
+                setSantaTrigger((t) => t + 1);
+              }
               void refresh();
+            }}
+          />
+        )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {gallery && (
+          <SnowmanGallery
+            snowmen={snowmen}
+            top3Ids={top3.map((t) => t.id)}
+            startId={gallery.startId}
+            onClose={() => setGallery(null)}
+            onOpenCard={(id) => {
+              setGallery(null);
+              setSelectedId(id);
+            }}
+            onGoTo={(id) => {
+              setGallery(null);
+              scrollToSnowman(id);
+              setHighlight(id);
+              setTimeout(() => setHighlight(null), 3500);
             }}
           />
         )}

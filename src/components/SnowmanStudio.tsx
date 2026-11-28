@@ -3,11 +3,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Brush, Eraser, Paintbrush, Sticker, Undo2, Trash2, Wand2, X, Save, RotateCw, Loader2, Shield,
+  Brush, Eraser, Paintbrush, Sticker, Undo2, Trash2, Wand2, X, Save, RotateCw, Loader2, Shield, Maximize2,
 } from "lucide-react";
 import { STICKERS, STICKER_MAP, stickerUrl, type StickerDef } from "@/lib/stickers";
 import { api, ApiError, loadPin, savePin } from "@/lib/client";
-import type { Identity } from "@/lib/types";
+import type { Identity, PublicSnowman } from "@/lib/types";
 
 const W = 300;
 const H = 360;
@@ -29,50 +29,271 @@ interface Placed {
   rot: number; // radian
 }
 interface Snapshot {
-  snow: ImageData;
+  base: ImageData;
+  mask: ImageData;
+  crease: ImageData;
   paint: ImageData;
   stickers: Placed[];
 }
 
-/** ก้อนหิมะ 1 จุด: เงาฟ้าอ่อนด้านล่าง + ไฮไลต์ขาวด้านบน */
-function stampSnow(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.fillStyle = "rgba(150,190,225,0.55)";
-  ctx.beginPath();
-  ctx.arc(x, y + r * 0.14, r, 0, Math.PI * 2);
-  ctx.fill();
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.08, x, y, r);
-  g.addColorStop(0, "#ffffff");
-  g.addColorStop(0.55, "#f5faff");
-  g.addColorStop(1, "#cfe2f3");
-  ctx.fillStyle = g;
-  ctx.beginPath();
-  ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fill();
+/* ================================================================== */
+/* เลเยอร์หิมะชิ้นเดียว (Unified Snow Layer)                              */
+/* ------------------------------------------------------------------ */
+/* แปรง "พอกหิมะ" / "แกะสลัก" วาด-ลบเป็นสีขาวทึบล้วนบน mask (offscreen)    */
+/* เส้นที่ลากทับกันจึงหลอมเป็นรูปทรงเดียว แล้วค่อยลงแสงเงาทั้งก้อนตอนแสดงผล */
+/* ================================================================== */
+
+function makeCanvas() {
+  const c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  return c;
 }
 
-/** ลูกหิมะก้อนใหญ่สำหรับโครงสำเร็จรูป */
-function snowBall(ctx: CanvasRenderingContext2D, x: number, y: number, r: number) {
-  ctx.fillStyle = "rgba(120,165,210,0.35)";
-  ctx.beginPath();
-  ctx.ellipse(x, y + r * 0.92, r * 0.85, r * 0.16, 0, 0, Math.PI * 2);
-  ctx.fill();
-  stampSnow(ctx, x, y, r);
-  // เกล็ดหิมะเล็กๆ ให้ดูมีเนื้อ
-  ctx.fillStyle = "rgba(190,215,240,0.6)";
-  for (let i = 0; i < 14; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const d = Math.random() * r * 0.8;
-    ctx.beginPath();
-    ctx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d * 0.9 + r * 0.15, 1 + Math.random() * 1.6, 0, Math.PI * 2);
-    ctx.fill();
+let filterSupport: boolean | null = null;
+function canFilter() {
+  if (filterSupport === null) {
+    const ctx = makeCanvas().getContext("2d")!;
+    ctx.filter = "blur(2px)";
+    filterSupport = ctx.filter === "blur(2px)";
   }
+  return filterSupport;
 }
 
-type Preset = { balls: [number, number, number][]; head: [number, number, number] };
-const PRESETS: Record<2 | 3, Preset> = {
-  2: { balls: [[150, 262, 80], [150, 140, 56]], head: [150, 140, 56] },
-  3: { balls: [[150, 286, 66], [150, 188, 50], [150, 112, 38]], head: [150, 112, 38] },
+/** เบลอภาพ (ใช้ ctx.filter ถ้ามี ไม่งั้นย่อ-ขยายแทน รองรับ Safari รุ่นเก่า) */
+function blurInto(dst: HTMLCanvasElement, src: HTMLCanvasElement, radius: number) {
+  const d = dst.getContext("2d")!;
+  d.clearRect(0, 0, W, H);
+  if (canFilter()) {
+    d.filter = `blur(${radius}px)`;
+    d.drawImage(src, 0, 0);
+    d.filter = "none";
+    return dst;
+  }
+  const f = Math.max(1, radius / 1.5);
+  const sw = Math.max(1, Math.round(W / f));
+  const sh = Math.max(1, Math.round(H / f));
+  const small = document.createElement("canvas");
+  small.width = sw;
+  small.height = sh;
+  const s = small.getContext("2d")!;
+  s.imageSmoothingQuality = "high";
+  s.drawImage(src, 0, 0, sw, sh);
+  d.imageSmoothingQuality = "high";
+  d.drawImage(small, 0, 0, W, H);
+  return dst;
+}
+
+let grain: HTMLCanvasElement | null = null;
+/** เกล็ดหิมะละเอียดๆ ให้ผิวดูเป็นเนื้อดินปั้น */
+function grainCanvas() {
+  if (grain) return grain;
+  grain = makeCanvas();
+  const g = grain.getContext("2d")!;
+  for (let i = 0; i < 1400; i++) {
+    const v = Math.random();
+    g.fillStyle = v > 0.55 ? "rgba(255,255,255,0.85)" : "rgba(170,198,232,0.35)";
+    g.fillRect(Math.random() * W, Math.random() * H, v > 0.95 ? 2 : 1, v > 0.95 ? 2 : 1);
+  }
+  return grain;
+}
+
+/**
+ * ลงแสงเงาจาก mask ทั้งก้อน:
+ * 1) เงาฟุ้งด้านนอกสีฟ้าอ่อน  2) เนื้อขาวนวล  3) เงาฟ้า #dbeafe ด้านล่างของทุกส่วนนูน
+ * 4) ไฮไลต์ขาวด้านบน  5) ขอบมนรอบตัว  6) เกล็ดละเอียด  (3-6 ใช้ composite source-atop ให้อยู่ในรูปทรงเท่านั้น)
+ */
+function renderSnow(
+  out: CanvasRenderingContext2D,
+  mask: HTMLCanvasElement,
+  crease: HTMLCanvasElement,
+  tmp: [HTMLCanvasElement, HTMLCanvasElement],
+) {
+  const [a, b] = tmp;
+  out.clearRect(0, 0, W, H);
+
+  // ชั้นสีที่เกิดเฉพาะ "นอก mask ที่ถูกเลื่อน" แล้วเบลอ → ไปตกที่ขอบด้านตรงข้ามของทุกส่วนนูน
+  const edgeLayer = (color: string, dx: number, dy: number, blur: number) => {
+    const ac = a.getContext("2d")!;
+    ac.globalCompositeOperation = "source-over";
+    ac.clearRect(0, 0, W, H);
+    ac.fillStyle = color;
+    ac.fillRect(0, 0, W, H);
+    ac.globalCompositeOperation = "destination-out";
+    ac.drawImage(mask, dx, dy);
+    ac.globalCompositeOperation = "source-over";
+    blurInto(b, a, blur);
+    return b;
+  };
+
+  // 1) เงาฟุ้งด้านนอก
+  out.save();
+  out.shadowColor = "rgba(118,160,214,0.5)";
+  out.shadowBlur = 14;
+  out.shadowOffsetY = 6;
+  out.drawImage(mask, 0, 0);
+  out.restore();
+
+  out.save();
+  out.globalCompositeOperation = "source-atop";
+  // 2) เนื้อหิมะขาวนวล (ไล่จากขาวด้านบนเป็นฟ้าจางด้านล่างทั้งภาพ)
+  const base = out.createLinearGradient(0, 0, 0, H);
+  base.addColorStop(0, "#ffffff");
+  base.addColorStop(1, "#eef5fe");
+  out.fillStyle = base;
+  out.fillRect(0, 0, W, H);
+  // 3) เงาฟ้าอ่อนด้านล่าง: กว้างๆ #dbeafe + แนบขอบเข้มขึ้นนิด
+  out.globalAlpha = 1;
+  out.drawImage(edgeLayer("#dbeafe", 0, -16, 12), 0, 0);
+  out.globalAlpha = 0.7;
+  out.drawImage(edgeLayer("#bcd3f1", 0, -5, 4), 0, 0);
+  // 4) ไฮไลต์ขาวสว่างด้านบน-ซ้าย
+  out.globalAlpha = 0.95;
+  out.drawImage(edgeLayer("#ffffff", -3, 9, 7), 0, 0);
+  // 5) ขอบมนรอบตัว (นุ่มเหมือนดินปั้น)
+  out.globalAlpha = 0.45;
+  out.drawImage(edgeLayer("#cfe0f6", 0, 0, 3), 0, 0);
+  // 6) ร่องสลัก (เช่น ลายกล้าม) เป็นเงาฟ้านุ่มๆ + ขอบสว่างใต้ร่อง ให้ดูกดลงไปในเนื้อหิมะ
+  out.globalAlpha = 0.55;
+  out.drawImage(blurInto(a, crease, 2.2), 0, 1.5);
+  out.globalAlpha = 0.9;
+  out.drawImage(crease, 0, 0);
+  // 7) เกล็ดละเอียด
+  out.globalAlpha = 0.6;
+  out.drawImage(grainCanvas(), 0, 0);
+  out.restore();
+}
+
+/* ================================================================== */
+/* โครงหิมะสำเร็จรูป                                                    */
+/* ================================================================== */
+
+type Shape =
+  | { k: "c"; x: number; y: number; r: number }
+  | { k: "e"; x: number; y: number; rx: number; ry: number; rot?: number }
+  | { k: "l"; pts: [number, number][]; w: number }
+  | { k: "p"; pts: [number, number][]; round: number };
+type Preset = { shapes: Shape[]; head: [number, number, number]; body: [number, number, number]; details?: (p: CanvasRenderingContext2D) => void };
+
+const mirror = (s: Shape): Shape => {
+  const m = (x: number) => W - x;
+  if (s.k === "c") return { ...s, x: m(s.x) };
+  if (s.k === "e") return { ...s, x: m(s.x), rot: -(s.rot ?? 0) };
+  return { ...s, pts: s.pts.map(([x, y]) => [m(x), y] as [number, number]) };
 };
+const both = (s: Shape[]) => [...s, ...s.map(mirror)];
+
+type PresetId = "two" | "three" | "bear" | "cat" | "muscle";
+const PRESETS: Record<PresetId, Preset> = {
+  two: {
+    shapes: [{ k: "c", x: 150, y: 262, r: 80 }, { k: "c", x: 150, y: 140, r: 56 }],
+    head: [150, 140, 56],
+    body: [150, 262, 80],
+  },
+  three: {
+    shapes: [{ k: "c", x: 150, y: 286, r: 66 }, { k: "c", x: 150, y: 188, r: 50 }, { k: "c", x: 150, y: 112, r: 38 }],
+    head: [150, 112, 38],
+    body: [150, 188, 50],
+  },
+  bear: {
+    shapes: [
+      { k: "e", x: 150, y: 272, rx: 78, ry: 72 },
+      { k: "c", x: 150, y: 154, r: 56 },
+      ...both([
+        { k: "c", x: 106, y: 108, r: 21 }, // หูกลม
+        { k: "e", x: 112, y: 338, rx: 30, ry: 15 }, // เท้า
+        { k: "e", x: 82, y: 250, rx: 20, ry: 30, rot: 0.5 }, // แขน
+      ]),
+    ],
+    head: [150, 154, 56],
+    body: [150, 272, 76],
+  },
+  cat: {
+    shapes: [
+      { k: "e", x: 150, y: 274, rx: 74, ry: 70 },
+      { k: "c", x: 150, y: 156, r: 56 },
+      ...both([
+        { k: "p", pts: [[104, 128], [106, 78], [142, 106]], round: 12 }, // หูแหลม
+        { k: "e", x: 114, y: 338, rx: 26, ry: 14 },
+      ]),
+      { k: "l", pts: [[212, 312], [244, 296], [256, 262], [246, 232]], w: 20 }, // หาง
+    ],
+    head: [150, 156, 56],
+    body: [150, 274, 72],
+  },
+  muscle: {
+    shapes: [
+      { k: "e", x: 150, y: 292, rx: 62, ry: 56 }, // พุง
+      { k: "e", x: 150, y: 232, rx: 80, ry: 52 }, // อก
+      { k: "c", x: 150, y: 150, r: 42 },
+      ...both([
+        { k: "c", x: 108, y: 200, r: 30 }, // ไหล่
+        { k: "l", pts: [[96, 206], [62, 186]], w: 32 }, // ต้นแขน
+        { k: "c", x: 66, y: 178, r: 27 }, // ลูกหนู
+        { k: "l", pts: [[58, 186], [66, 122]], w: 26 }, // แขนท่อนล่าง (เบ่งขึ้น)
+        { k: "c", x: 68, y: 112, r: 21 }, // กำปั้น
+      ]),
+    ],
+    head: [150, 150, 42],
+    body: [150, 236, 72],
+    // ลายกล้าม: สลักเป็นร่องลงในเนื้อหิมะ (อยู่กับเลเยอร์หิมะ เปลี่ยนโครงแล้วหายไปด้วย ลบด้วยยางลบได้)
+    details: (p) => {
+      p.save();
+      p.strokeStyle = "#a9c4ea";
+      p.lineWidth = 2.5;
+      p.lineCap = "round";
+      p.beginPath();
+      p.moveTo(150, 208);
+      p.lineTo(150, 252);
+      p.moveTo(110, 246);
+      p.quadraticCurveTo(130, 258, 148, 246);
+      p.moveTo(190, 246);
+      p.quadraticCurveTo(170, 258, 152, 246);
+      for (const y of [270, 288, 306]) {
+        p.moveTo(132, y);
+        p.quadraticCurveTo(140, y + 5, 147, y);
+        p.moveTo(168, y);
+        p.quadraticCurveTo(160, y + 5, 153, y);
+      }
+      p.stroke();
+      p.restore();
+    },
+  },
+};
+
+function drawShapes(ctx: CanvasRenderingContext2D, shapes: Shape[]) {
+  ctx.save();
+  ctx.fillStyle = "#FFFFFF";
+  ctx.strokeStyle = "#FFFFFF";
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+  for (const s of shapes) {
+    ctx.beginPath();
+    if (s.k === "c") {
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.k === "e") {
+      ctx.ellipse(s.x, s.y, s.rx, s.ry, s.rot ?? 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.k === "l") {
+      ctx.lineWidth = s.w;
+      ctx.moveTo(...s.pts[0]);
+      if (s.pts.length === 4) ctx.bezierCurveTo(...s.pts[1], ...s.pts[2], ...s.pts[3]);
+      else s.pts.slice(1).forEach((pt) => ctx.lineTo(...pt));
+      ctx.stroke();
+    } else {
+      ctx.lineWidth = s.round;
+      ctx.moveTo(...s.pts[0]);
+      s.pts.slice(1).forEach((pt) => ctx.lineTo(...pt));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/* ================================================================== */
 
 let uidSeq = 1;
 const imgCache = new Map<string, HTMLImageElement>();
@@ -95,82 +316,157 @@ interface Props {
   onClose: () => void;
   onCreated: () => void;
   onIdentityChange: (i: Identity) => void;
+  /** แก้ไขตุ๊กตาตัวเดิม (โหลดรูปเดิมมาเป็นเลเยอร์ล่างสุด) */
+  editing?: PublicSnowman | null;
 }
 
-export default function SnowmanStudio({ identity, onClose, onCreated, onIdentityChange }: Props) {
+type Drag =
+  | { mode: "move"; uid: number; dx: number; dy: number }
+  | { mode: "scale"; uid: number; startDist: number; scale0: number }
+  | { mode: "rotate"; uid: number; startAngle: number; rot0: number };
+
+export default function SnowmanStudio({ identity, onClose, onCreated, onIdentityChange, editing = null }: Props) {
+  /** รูปเดิมของตุ๊กตา (โหมดแก้ไข) — ยางลบลบได้ ปั้น/วาด/แปะทับได้ */
+  const baseRef = useRef<HTMLCanvasElement>(null);
   const snowRef = useRef<HTMLCanvasElement>(null);
+  /** มีการแก้รูปหรือยัง (ถ้าแก้แค่ชื่อ/คำอธิษฐาน จะไม่อัปโหลดรูปใหม่) */
+  const dirty = useRef(false);
   const paintRef = useRef<HTMLCanvasElement>(null);
   const boardRef = useRef<HTMLDivElement>(null);
+  const maskRef = useRef<HTMLCanvasElement | null>(null);
+  /** ร่องสลักบนเนื้อหิมะ (ลายกล้ามของโครงสำเร็จรูป) */
+  const creaseRef = useRef<HTMLCanvasElement | null>(null);
+  const tmpRef = useRef<[HTMLCanvasElement, HTMLCanvasElement] | null>(null);
+  const rafRef = useRef(0);
   const undoStack = useRef<Snapshot[]>([]);
   const drawing = useRef<{ lastX: number; lastY: number } | null>(null);
-  const dragging = useRef<
-    | { mode: "move"; uid: number; dx: number; dy: number }
-    | { mode: "transform"; uid: number; startAngle: number; startDist: number; rot0: number; scale0: number }
-    | null
-  >(null);
+  const dragging = useRef<Drag | null>(null);
+  const earToggle = useRef(false);
 
-  const [tool, setTool] = useState<Tool>("snow");
+  const [tool, setToolState] = useState<Tool>("snow");
   const [snowSize, setSnowSize] = useState(22);
   const [paintSize, setPaintSize] = useState(5);
   const [paintColor, setPaintColor] = useState(PAINT_COLORS[0].c);
   const [stickers, setStickers] = useState<Placed[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [undoCount, setUndoCount] = useState(0);
+  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
 
-  const [snowmanName, setSnowmanName] = useState("");
-  const [wish, setWish] = useState("");
+  const [snowmanName, setSnowmanName] = useState(editing?.snowman_name ?? "");
+  const [wish, setWish] = useState(editing?.wish_message ?? "");
   const [pin, setPin] = useState("");
   const [name, setName] = useState(identity.name);
   const [dept, setDept] = useState(identity.dept);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const ctxOf = (c: HTMLCanvasElement | null) => c?.getContext("2d", { willReadFrequently: true }) ?? null;
+  const mask = () => {
+    if (!maskRef.current) maskRef.current = makeCanvas();
+    return maskRef.current;
+  };
+  const maskCtx = () => ctxOf(mask())!;
+  const crease = () => {
+    if (!creaseRef.current) creaseRef.current = makeCanvas();
+    return creaseRef.current;
+  };
+  const creaseCtx = () => ctxOf(crease())!;
+
+  /** วาดเลเยอร์หิมะใหม่ (รวบเป็นครั้งเดียวต่อเฟรม) */
+  const redrawSnow = useCallback(() => {
+    cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(() => {
+      const out = ctxOf(snowRef.current);
+      if (!out) return;
+      if (!tmpRef.current) tmpRef.current = [makeCanvas(), makeCanvas()];
+      if (!maskRef.current) maskRef.current = makeCanvas();
+      if (!creaseRef.current) creaseRef.current = makeCanvas();
+      renderSnow(out, maskRef.current, creaseRef.current, tmpRef.current);
+    });
+  }, []);
+
   useEffect(() => {
     setPin(loadPin());
     STICKERS.forEach((s) => void loadStickerImg(s));
+    return () => cancelAnimationFrame(rafRef.current);
   }, []);
+
+  // โหมดแก้ไข: วาดรูปเดิมลงเลเยอร์ล่างสุด
+  useEffect(() => {
+    if (!editing) return;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => ctxOf(baseRef.current)?.drawImage(img, 0, 0, W, H);
+    img.onerror = () => setError("โหลดรูปเดิมไม่สำเร็จ ปั้นใหม่ทับได้เลย หรือแก้แค่ชื่อ/คำอธิษฐานก็ได้");
+    img.src = editing.image_url;
+    // โหลดครั้งเดียวตอนเปิด (หน้าหลัก poll ทุก 8 วิ object เปลี่ยนตลอด ห้ามวาดทับงานที่กำลังแก้)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editing?.id]);
 
   const stickersRef = useRef(stickers);
   stickersRef.current = stickers;
+  const selectedRef = useRef(selected);
+  selectedRef.current = selected;
 
-  const ctxOf = (c: HTMLCanvasElement | null) => c?.getContext("2d", { willReadFrequently: true }) ?? null;
+  const setTool = (t: Tool) => {
+    setToolState(t);
+    if (t !== "sticker") setSelected(null);
+  };
 
   const pushUndo = useCallback(() => {
-    const s = ctxOf(snowRef.current);
     const p = ctxOf(paintRef.current);
-    if (!s || !p) return;
+    if (!p) return;
+    dirty.current = true;
     undoStack.current.push({
-      snow: s.getImageData(0, 0, W, H),
+      base: ctxOf(baseRef.current)!.getImageData(0, 0, W, H),
+      mask: maskCtx().getImageData(0, 0, W, H),
+      crease: creaseCtx().getImageData(0, 0, W, H),
       paint: p.getImageData(0, 0, W, H),
       stickers: stickersRef.current.map((x) => ({ ...x })),
     });
     if (undoStack.current.length > 30) undoStack.current.shift();
     setUndoCount(undoStack.current.length);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const undo = () => {
     const snap = undoStack.current.pop();
     setUndoCount(undoStack.current.length);
     if (!snap) return;
-    ctxOf(snowRef.current)?.putImageData(snap.snow, 0, 0);
+    ctxOf(baseRef.current)?.putImageData(snap.base, 0, 0);
+    maskCtx().putImageData(snap.mask, 0, 0);
+    creaseCtx().putImageData(snap.crease, 0, 0);
     ctxOf(paintRef.current)?.putImageData(snap.paint, 0, 0);
     setStickers(snap.stickers);
     setSelected(null);
+    redrawSnow();
   };
 
   const clearAll = (record = true) => {
     if (record) pushUndo();
-    ctxOf(snowRef.current)?.clearRect(0, 0, W, H);
+    ctxOf(baseRef.current)?.clearRect(0, 0, W, H);
+    maskCtx().clearRect(0, 0, W, H);
+    creaseCtx().clearRect(0, 0, W, H);
     ctxOf(paintRef.current)?.clearRect(0, 0, W, H);
     setStickers([]);
     setSelected(null);
+    redrawSnow();
   };
 
-  const placePreset = (n: 2 | 3, record = true) => {
+  /** วางโครงสำเร็จรูป: แทนที่เลเยอร์หิมะเดิม (ลายพู่กัน/สติกเกอร์ยังอยู่ ย้อนกลับได้) */
+  const placePreset = (id: PresetId, record = true) => {
     if (record) pushUndo();
-    const s = ctxOf(snowRef.current);
-    if (!s) return;
-    PRESETS[n].balls.forEach(([x, y, r]) => snowBall(s, x, y, r));
+    const m = maskCtx();
+    m.clearRect(0, 0, W, H);
+    drawShapes(m, PRESETS[id].shapes);
+    const c = creaseCtx();
+    c.clearRect(0, 0, W, H);
+    PRESETS[id].details?.(c);
+    redrawSnow();
+  };
+  const placeEared = () => {
+    earToggle.current = !earToggle.current;
+    placePreset(earToggle.current ? "cat" : "bear");
   };
 
   // ---------- พิกัดบนกระดาน ----------
@@ -187,26 +483,25 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     const last = drawing.current;
     if (!last) return;
     if (tool === "snow" || tool === "eraser") {
-      const ctxs = tool === "snow" ? [ctxOf(snowRef.current)] : [ctxOf(snowRef.current), ctxOf(paintRef.current)];
-      const r = snowSize;
-      const dist = Math.hypot(x - last.lastX, y - last.lastY);
-      const steps = Math.max(1, Math.ceil(dist / (r * 0.25)));
-      for (const ctx of ctxs) {
+      // วาด/ลบเป็นสีขาวทึบล้วนบน mask: เส้นทับกันหลอมเป็นก้อนเดียว
+      const targets =
+        tool === "snow" ? [maskCtx()] : [maskCtx(), creaseCtx(), ctxOf(paintRef.current), ctxOf(baseRef.current)];
+      for (const ctx of targets) {
         if (!ctx) continue;
         ctx.save();
-        if (tool === "eraser") ctx.globalCompositeOperation = "destination-out";
-        for (let i = 1; i <= steps; i++) {
-          const px = last.lastX + ((x - last.lastX) * i) / steps;
-          const py = last.lastY + ((y - last.lastY) * i) / steps;
-          if (tool === "snow") stampSnow(ctx, px, py, r);
-          else {
-            ctx.beginPath();
-            ctx.arc(px, py, r, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
+        ctx.globalCompositeOperation = tool === "eraser" ? "destination-out" : "source-over";
+        ctx.strokeStyle = "#FFFFFF";
+        ctx.fillStyle = "#FFFFFF";
+        ctx.lineWidth = snowSize * 2;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        ctx.moveTo(last.lastX, last.lastY);
+        ctx.lineTo(x + 0.01, y + 0.01);
+        ctx.stroke();
         ctx.restore();
       }
+      redrawSnow();
     } else if (tool === "paint") {
       const ctx = ctxOf(paintRef.current);
       if (!ctx) return;
@@ -232,14 +527,13 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     pushUndo();
     const { x, y } = toBoard(e);
-    // เริ่มเยื้องนิดเดียว เพื่อให้แตะครั้งเดียวก็เกิดจุด
     drawing.current = { lastX: x - 0.01, lastY: y };
     strokeTo(x, y);
   };
   const onBoardMove = (e: React.PointerEvent) => {
-    if (!drawing.current) return;
     const { x, y } = toBoard(e);
-    strokeTo(x, y);
+    if (tool !== "sticker") setHover({ x, y });
+    if (drawing.current) strokeTo(x, y);
   };
   const onBoardUp = () => {
     drawing.current = null;
@@ -256,26 +550,26 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   const onStickerDown = (e: React.PointerEvent, p: Placed) => {
     e.stopPropagation();
     e.preventDefault();
-    setTool("sticker");
+    setToolState("sticker");
     setSelected(p.uid);
     pushUndo();
     const { x, y } = toBoard(e);
     dragging.current = { mode: "move", uid: p.uid, dx: x - p.x, dy: y - p.y };
   };
 
-  const onHandleDown = (e: React.PointerEvent, p: Placed) => {
+  const onScaleDown = (e: React.PointerEvent, p: Placed) => {
     e.stopPropagation();
     e.preventDefault();
     pushUndo();
     const { x, y } = toBoard(e);
-    dragging.current = {
-      mode: "transform",
-      uid: p.uid,
-      startAngle: Math.atan2(y - p.y, x - p.x),
-      startDist: Math.max(4, Math.hypot(x - p.x, y - p.y)),
-      rot0: p.rot,
-      scale0: p.scale,
-    };
+    dragging.current = { mode: "scale", uid: p.uid, startDist: Math.max(4, Math.hypot(x - p.x, y - p.y)), scale0: p.scale };
+  };
+  const onRotateDown = (e: React.PointerEvent, p: Placed) => {
+    e.stopPropagation();
+    e.preventDefault();
+    pushUndo();
+    const { x, y } = toBoard(e);
+    dragging.current = { mode: "rotate", uid: p.uid, startAngle: Math.atan2(y - p.y, x - p.x), rot0: p.rot };
   };
 
   useEffect(() => {
@@ -286,16 +580,16 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       setStickers((list) =>
         list.map((p) => {
           if (p.uid !== d.uid) return p;
-          if (d.mode === "move") {
-            return { ...p, x: Math.min(W, Math.max(0, x - d.dx)), y: Math.min(H, Math.max(0, y - d.dy)) };
+          if (d.mode === "move") return { ...p, x: Math.min(W, Math.max(0, x - d.dx)), y: Math.min(H, Math.max(0, y - d.dy)) };
+          if (d.mode === "scale") {
+            const dist = Math.hypot(x - p.x, y - p.y);
+            return { ...p, scale: Math.min(3, Math.max(0.3, (d.scale0 * dist) / d.startDist)) };
           }
-          const ang = Math.atan2(y - p.y, x - p.x);
-          const dist = Math.hypot(x - p.x, y - p.y);
-          return {
-            ...p,
-            rot: d.rot0 + (ang - d.startAngle),
-            scale: Math.min(3, Math.max(0.3, (d.scale0 * dist) / d.startDist)),
-          };
+          let rot = d.rot0 + (Math.atan2(y - p.y, x - p.x) - d.startAngle);
+          // ดูดเข้าแนวตรงเมื่อหมุนใกล้ 0°/90°/180°
+          const snap = Math.round(rot / (Math.PI / 2)) * (Math.PI / 2);
+          if (Math.abs(rot - snap) < 0.07) rot = snap;
+          return { ...p, rot };
         }),
       );
     };
@@ -306,25 +600,43 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const updateSelected = (patch: Partial<Placed>) =>
     setStickers((list) => list.map((p) => (p.uid === selected ? { ...p, ...patch } : p)));
-  const deleteSelected = () => {
-    if (selected == null) return;
+  const deleteSticker = (uid: number | null) => {
+    if (uid == null) return;
     pushUndo();
-    setStickers((list) => list.filter((p) => p.uid !== selected));
+    setStickers((list) => list.filter((p) => p.uid !== uid));
     setSelected(null);
   };
+
+  // ปุ่ม Delete / Backspace ลบสติกเกอร์ที่เลือก (ยกเว้นตอนพิมพ์ในช่องกรอก)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (selectedRef.current == null) return;
+      const t = e.target as HTMLElement;
+      if (t.tagName === "INPUT" || t.tagName === "TEXTAREA") return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        e.preventDefault();
+        deleteSticker(selectedRef.current);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // ---------- ให้ซานต้าเสกให้ ----------
   const santaMagic = () => {
     pushUndo();
     clearAll(false);
-    const n: 2 | 3 = Math.random() < 0.5 ? 2 : 3;
-    placePreset(n, false);
-    const [hx, hy, hr] = PRESETS[n].head;
     const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
+    const id = pick<PresetId>(["two", "three", "two", "three", "bear", "cat", "muscle"]);
+    placePreset(id, false);
+    const [hx, hy, hr] = PRESETS[id].head;
+    const body = PRESETS[id].body;
     const wiggle = () => (Math.random() - 0.5) * 0.35;
 
     // ปากยิ้มด้วยถ่าน + กระดุม
@@ -336,52 +648,50 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
         p.arc(hx + i * hr * 0.17, hy + hr * 0.42 - Math.abs(i) * hr * 0.05, hr * 0.06, 0, Math.PI * 2);
         p.fill();
       }
-      const body = PRESETS[n].balls[n === 3 ? 1 : 0];
-      for (let i = 0; i < 3; i++) {
-        p.beginPath();
-        p.arc(body[0], body[1] - body[2] * 0.45 + i * body[2] * 0.38, body[2] * 0.08, 0, Math.PI * 2);
-        p.fill();
-      }
+      if (id !== "muscle")
+        for (let i = 0; i < 3; i++) {
+          p.beginPath();
+          p.arc(body[0], body[1] - body[2] * 0.45 + i * body[2] * 0.38, body[2] * 0.08, 0, Math.PI * 2);
+          p.fill();
+        }
     }
 
-    const hat = pick(["santa_hat", "beanie", "antlers", "helmet"]);
-    const hatScale = (hr * (hat === "antlers" ? 2.6 : 2.0)) / STICKER_MAP[hat].w;
-    // ให้ขอบล่างของหมวกอยู่เหนือดวงตา
-    const hatBottom = hy - hr * (hat === "antlers" ? 0.6 : 0.42);
-    addSticker(hat, hx + hr * 0.05, hatBottom - (STICKER_MAP[hat].h * hatScale) / 2, hatScale, wiggle() * 0.6, false);
+    const eared = id === "bear" || id === "cat";
+    const hat = eared ? pick(["helmet", "santa_hat"]) : pick(["santa_hat", "beanie", "antlers", "helmet"]);
+    if (!eared || Math.random() < 0.4) {
+      const hatScale = (hr * (hat === "antlers" ? 2.6 : 2.0)) / STICKER_MAP[hat].w;
+      const hatBottom = hy - hr * (hat === "antlers" ? 0.6 : 0.42);
+      addSticker(hat, hx + hr * 0.05, hatBottom - (STICKER_MAP[hat].h * hatScale) / 2, hatScale, wiggle() * 0.6, false);
+    }
     const eyes = pick(["cartoon_eyes", "sunglasses"]);
     addSticker(eyes, hx, hy - hr * 0.12, (hr * 1.45) / STICKER_MAP[eyes].w, wiggle() * 0.3, false);
     addSticker("carrot_nose", hx + hr * 0.38, hy + hr * 0.14, (hr * 1.1) / 58, wiggle() * 0.4, false);
     addSticker("scarf", hx, hy + hr * 1.02, (hr * 2.3) / 120, wiggle() * 0.3, false);
     const extras = ["coffee_mug", "gift_box", "keyboard", "necktie", "ice_shield"]
       .sort(() => Math.random() - 0.5)
-      .slice(0, 1 + Math.floor(Math.random() * 2));
-    const body = PRESETS[n].balls[0];
+      .slice(0, id === "muscle" ? 1 : 1 + Math.floor(Math.random() * 2));
     extras.forEach((ex, i) => {
       if (ex === "necktie") addSticker(ex, hx, hy + hr * 1.2 + (STICKER_MAP.necktie.h * 0.8) / 2, 0.8, 0, false);
       else
-        addSticker(
-          ex,
-          i === 0 ? body[0] - body[2] * 0.95 : body[0] + body[2] * 0.95,
-          body[1] - body[2] * 0.1,
-          0.85,
-          wiggle(),
-          false,
-        );
+        addSticker(ex, i === 0 ? body[0] - body[2] * 0.95 : body[0] + body[2] * 0.95, body[1] - body[2] * 0.1, 0.85, wiggle(), false);
     });
     setSelected(null);
-    setTool("sticker");
+    setToolState("sticker");
   };
 
   // ---------- บันทึก ----------
   const hasShield = stickers.some((s) => STICKER_MAP[s.type]?.shield);
 
   const exportBlob = async (): Promise<Blob> => {
-    const out = document.createElement("canvas");
-    out.width = W;
-    out.height = H;
+    // วาดเลเยอร์หิมะสดๆ อีกรอบ ให้แน่ใจว่าไม่ค้างเฟรม
+    if (!tmpRef.current) tmpRef.current = [makeCanvas(), makeCanvas()];
+    const snow = makeCanvas();
+    renderSnow(snow.getContext("2d")!, mask(), crease(), tmpRef.current);
+
+    const out = makeCanvas();
     const ctx = out.getContext("2d")!;
-    ctx.drawImage(snowRef.current!, 0, 0);
+    ctx.drawImage(baseRef.current!, 0, 0);
+    ctx.drawImage(snow, 0, 0);
     ctx.drawImage(paintRef.current!, 0, 0);
     for (const p of stickers) {
       const def = STICKER_MAP[p.type];
@@ -393,8 +703,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       ctx.drawImage(img, -def.w / 2, -def.h / 2, def.w, def.h);
       ctx.restore();
     }
-    const toBlob = (type: string, q?: number) =>
-      new Promise<Blob | null>((res) => out.toBlob(res, type, q));
+    const toBlob = (type: string, q?: number) => new Promise<Blob | null>((res) => out.toBlob(res, type, q));
     const webp = await toBlob("image/webp", 0.82);
     if (webp && webp.type === "image/webp") return webp;
     const png = await toBlob("image/png");
@@ -403,13 +712,47 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   };
 
   const isCanvasEmpty = () => {
-    const s = ctxOf(snowRef.current)!.getImageData(0, 0, W, H).data;
+    const s = maskCtx().getImageData(0, 0, W, H).data;
     const p = ctxOf(paintRef.current)!.getImageData(0, 0, W, H).data;
-    for (let i = 3; i < s.length; i += 16) if (s[i] > 0 || p[i] > 0) return false;
+    const b = ctxOf(baseRef.current)!.getImageData(0, 0, W, H).data;
+    for (let i = 3; i < s.length; i += 16) if (s[i] > 0 || p[i] > 0 || b[i] > 0) return false;
     return stickers.length === 0;
   };
 
+  const saveEdit = async () => {
+    if (!editing) return;
+    setError(null);
+    if (!snowmanName.trim()) return setError("ตั้งชื่อให้ตุ๊กตาหิมะก่อนนะ");
+    if (!wish.trim()) return setError("เขียนคำอธิษฐานสักนิดนะ");
+    if (dirty.current && isCanvasEmpty()) return setError("ลบจนไม่เหลืออะไรเลย ลองปั้นใหม่หรือกดย้อนกลับนะ");
+    setSaving(true);
+    try {
+      const fd = new FormData();
+      fd.append("player_uuid", identity.uuid);
+      fd.append("pin_code", pin);
+      fd.append("snowman_name", snowmanName.trim());
+      fd.append("wish_message", wish.trim());
+      if (dirty.current) {
+        const blob = await exportBlob();
+        fd.append("image", blob, blob.type === "image/webp" ? "snowman.webp" : "snowman.png");
+      }
+      await api(`/api/snowmen/${editing.id}`, { method: "PATCH", body: fd });
+      onCreated();
+    } catch (e) {
+      setError(
+        e instanceof ApiError
+          ? e.message
+          : e instanceof DOMException && e.name === "SecurityError"
+            ? "บันทึกรูปไม่ได้เพราะรูปเดิมโหลดข้ามโดเมน กด 'ล้างทั้งหมด' แล้วปั้นใหม่นะ"
+            : "บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง",
+      );
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const save = async () => {
+    if (editing) return saveEdit();
     setError(null);
     if (!name.trim() || !dept.trim()) return setError("ใส่ชื่อเล่นและแผนกก่อนนะ");
     if (!snowmanName.trim()) return setError("ตั้งชื่อให้ตุ๊กตาหิมะก่อนนะ");
@@ -441,6 +784,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   };
 
   const sel = stickers.find((s) => s.uid === selected) ?? null;
+  const selDef = sel ? STICKER_MAP[sel.type] : null;
 
   const toolBtn = (t: Tool, icon: React.ReactNode, label: string) => (
     <button
@@ -455,6 +799,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     </button>
   );
 
+  const handle = "absolute flex h-7 w-7 items-center justify-center rounded-full border-2 border-white shadow-md";
+
   return (
     <motion.div
       className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b1430]/70 p-2 backdrop-blur-sm sm:p-4"
@@ -468,7 +814,9 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
         className="frost relative flex max-h-full w-full max-w-5xl flex-col overflow-hidden rounded-3xl"
       >
         <div className="flex items-center justify-between border-b border-white/50 px-5 py-3">
-          <h2 className="font-display text-xl text-[var(--ink)]">☃️ สตูดิโอปั้นตุ๊กตาหิมะ</h2>
+          <h2 className="font-display text-xl text-[var(--ink)]">
+            {editing ? `✏️ แก้ไข "${editing.snowman_name}"` : "☃️ สตูดิโอปั้นตุ๊กตาหิมะ"}
+          </h2>
           <button onClick={onClose} className="rounded-full p-1.5 text-slate-600 hover:bg-white/70" aria-label="ปิด">
             <X size={20} />
           </button>
@@ -512,9 +860,18 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
               </>
             )}
 
+            <div>
+              <p className="mb-1.5 text-xs font-medium text-slate-600">วางโครงหิมะสำเร็จรูป</p>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button className="btn-soft" onClick={() => placePreset("two")}>⛄ 2 ก้อน</button>
+                <button className="btn-soft" onClick={() => placePreset("three")}>☃️ 3 ก้อน</button>
+                <button className="btn-soft" onClick={placeEared} title="กดซ้ำเพื่อสลับหูแมว/หูหมี">
+                  🐱 แมว/หมีมีหู
+                </button>
+                <button className="btn-soft" onClick={() => placePreset("muscle")}>💪 กล้ามโต</button>
+              </div>
+            </div>
             <div className="grid grid-cols-2 gap-1.5">
-              <button className="btn-soft" onClick={() => placePreset(2)}>⛄ โครง 2 ก้อน</button>
-              <button className="btn-soft" onClick={() => placePreset(3)}>☃️ โครง 3 ก้อน</button>
               <button className="btn-soft" onClick={undo} disabled={undoCount === 0}>
                 <Undo2 size={15} /> ย้อนกลับ
               </button>
@@ -529,11 +886,11 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
               <Wand2 size={18} /> ให้ซานต้าเสกให้!
             </button>
 
-            {sel && (
+            {sel && selDef && (
               <div className="rounded-2xl bg-white/70 p-3 text-sm">
                 <div className="mb-2 flex items-center justify-between font-medium">
-                  <span>{STICKER_MAP[sel.type].label}</span>
-                  <button onClick={deleteSelected} className="text-[var(--berry)]" aria-label="ลบสติกเกอร์">
+                  <span>{selDef.label}</span>
+                  <button onClick={() => deleteSticker(sel.uid)} className="text-[var(--berry)]" aria-label="ลบสติกเกอร์">
                     <Trash2 size={16} />
                   </button>
                 </div>
@@ -557,62 +914,142 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
 
           {/* ---- กระดานปั้น ---- */}
           <div className="order-1 flex flex-col items-center gap-2 md:order-2">
-            <div
-              ref={boardRef}
-              className="checker relative touch-none select-none overflow-hidden rounded-2xl shadow-inner ring-2 ring-white"
-              style={{ width: W, height: H, cursor: tool === "sticker" ? "default" : "crosshair" }}
-              onPointerDown={onBoardDown}
-              onPointerMove={onBoardMove}
-              onPointerUp={onBoardUp}
-              onPointerLeave={onBoardUp}
-            >
-              <canvas ref={snowRef} width={W} height={H} className="absolute inset-0" />
-              <canvas ref={paintRef} width={W} height={H} className="absolute inset-0" />
-              {stickers.map((p) => {
-                const def = STICKER_MAP[p.type];
-                const isSel = p.uid === selected;
-                return (
+            {/* กรอบนอกไม่ตัดขอบ ให้ปุ่มจัดการสติกเกอร์ยื่นออกนอกกระดานได้ */}
+            <div className="relative" style={{ width: W, height: H }}>
+              <div
+                ref={boardRef}
+                className="checker absolute inset-0 touch-none select-none overflow-hidden rounded-2xl shadow-inner ring-2 ring-white"
+                style={{ cursor: tool === "sticker" ? "default" : "none" }}
+                onPointerDown={onBoardDown}
+                onPointerMove={onBoardMove}
+                onPointerUp={onBoardUp}
+                onPointerLeave={() => {
+                  onBoardUp();
+                  setHover(null);
+                }}
+              >
+                <canvas ref={baseRef} width={W} height={H} className="absolute inset-0" />
+                <canvas ref={snowRef} width={W} height={H} className="absolute inset-0" />
+                <canvas ref={paintRef} width={W} height={H} className="absolute inset-0" />
+                {stickers.map((p) => {
+                  const def = STICKER_MAP[p.type];
+                  return (
+                    <div
+                      key={p.uid}
+                      onPointerDown={(e) => onStickerDown(e, p)}
+                      className="absolute"
+                      style={{
+                        left: p.x,
+                        top: p.y,
+                        width: def.w,
+                        height: def.h,
+                        transform: `translate(-50%,-50%) rotate(${p.rot}rad) scale(${p.scale})`,
+                        cursor: "move",
+                        pointerEvents: tool === "sticker" ? "auto" : "none",
+                      }}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={stickerUrl(def)} alt={def.label} draggable={false} className="h-full w-full" />
+                    </div>
+                  );
+                })}
+
+                {/* วงแปรงตามเมาส์ */}
+                {hover && tool !== "sticker" && (
                   <div
-                    key={p.uid}
-                    onPointerDown={(e) => onStickerDown(e, p)}
-                    className="absolute"
+                    className="pointer-events-none absolute rounded-full"
                     style={{
-                      left: p.x,
-                      top: p.y,
-                      width: def.w,
-                      height: def.h,
-                      transform: `translate(-50%,-50%) rotate(${p.rot}rad) scale(${p.scale})`,
-                      cursor: "move",
-                      pointerEvents: tool === "sticker" || isSel ? "auto" : "none",
+                      left: hover.x,
+                      top: hover.y,
+                      width: (tool === "paint" ? paintSize : snowSize * 2),
+                      height: (tool === "paint" ? paintSize : snowSize * 2),
+                      transform: "translate(-50%,-50%)",
+                      border: tool === "eraser" ? "2px dashed #e05570" : "2px solid rgba(47,134,214,0.7)",
+                      background: tool === "snow" ? "rgba(255,255,255,0.35)" : undefined,
                     }}
+                  />
+                )}
+              </div>
+
+              {/* กรอบ Bounding Box + ปุ่มจัดการ (ขนาดปุ่มคงที่ ไม่ย่อขยายตามสติกเกอร์) */}
+              {sel && selDef && tool === "sticker" && (
+                <div
+                  className="pointer-events-none absolute z-10"
+                  style={{
+                    left: sel.x,
+                    top: sel.y,
+                    width: selDef.w * sel.scale + 14,
+                    height: selDef.h * sel.scale + 14,
+                    transform: `translate(-50%,-50%) rotate(${sel.rot}rad)`,
+                  }}
+                >
+                  <div className="absolute inset-0 rounded-md border-2 border-dashed border-[var(--berry)] bg-white/5" />
+                  {/* ก้านหมุน */}
+                  <div className="absolute left-1/2 -top-6 h-6 w-0.5 -translate-x-1/2 bg-[var(--berry)]" />
+                  <button
+                    onPointerDown={(e) => onRotateDown(e, sel)}
+                    className={`${handle} pointer-events-auto left-1/2 -top-[2.6rem] -translate-x-1/2 bg-sky-500 text-white`}
+                    style={{ cursor: "grab" }}
+                    aria-label="หมุน"
+                    title="ลากเพื่อหมุน"
                   >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={stickerUrl(def)} alt={def.label} draggable={false} className="h-full w-full" />
-                    {isSel && (
-                      <>
-                        <div className="pointer-events-none absolute -inset-1 rounded border-2 border-dashed border-[var(--berry)]" />
-                        <button
-                          onPointerDown={(e) => onHandleDown(e, p)}
-                          className="absolute -bottom-3 -right-3 flex h-6 w-6 items-center justify-center rounded-full bg-[var(--berry)] text-white shadow"
-                          style={{ transform: `scale(${1 / p.scale})`, cursor: "grab" }}
-                          aria-label="หมุนและย่อขยาย"
-                        >
-                          <RotateCw size={13} />
-                        </button>
-                      </>
-                    )}
-                  </div>
-                );
-              })}
+                    <RotateCw size={14} />
+                  </button>
+                  {/* ย่อ-ขยาย */}
+                  <button
+                    onPointerDown={(e) => onScaleDown(e, sel)}
+                    className={`${handle} pointer-events-auto -bottom-3.5 -right-3.5 bg-[var(--berry)] text-white`}
+                    style={{ cursor: "nwse-resize" }}
+                    aria-label="ย่อขยาย"
+                    title="ลากเพื่อย่อ-ขยาย"
+                  >
+                    <Maximize2 size={13} />
+                  </button>
+                  <button
+                    onPointerDown={(e) => onScaleDown(e, sel)}
+                    className={`${handle} pointer-events-auto -bottom-3.5 -left-3.5 bg-[var(--berry)] text-white`}
+                    style={{ cursor: "nesw-resize" }}
+                    aria-label="ย่อขยาย"
+                    title="ลากเพื่อย่อ-ขยาย"
+                  >
+                    <Maximize2 size={13} className="-scale-x-100" />
+                  </button>
+                  {/* ลบ */}
+                  <button
+                    onPointerDown={(e) => {
+                      e.stopPropagation();
+                      e.preventDefault();
+                      deleteSticker(sel.uid);
+                    }}
+                    className={`${handle} pointer-events-auto -right-3.5 -top-3.5 bg-slate-700 text-white`}
+                    aria-label="ลบสติกเกอร์"
+                    title="ลบ (Delete)"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+              )}
             </div>
             <p className="text-center text-xs text-slate-600">
               {tool === "sticker"
-                ? "ลากเพื่อย้าย · จับปุ่มแดงมุมขวาล่างเพื่อหมุน/ย่อขยาย"
-                : "ลากนิ้ว/เมาส์บนกระดานเพื่อปั้น"}
+                ? "ลากไอเทมเพื่อย้าย · ปุ่มฟ้า = หมุน · ปุ่มแดง = ย่อขยาย · ✕ = ลบ"
+                : tool === "snow"
+                  ? "ลากเพื่อพอกหิมะ เส้นที่ทับกันจะหลอมเป็นก้อนเดียว"
+                  : "ลากนิ้ว/เมาส์บนกระดาน"}
             </p>
-            {hasShield && (
+            {editing && (
+              <p className="rounded-xl bg-white/70 px-3 py-1.5 text-center text-xs text-slate-600">
+                รูปเดิมอยู่ชั้นล่างสุด · ปั้น/วาด/แปะทับได้ · ใช้ "แกะสลัก" ลบบางส่วน · หรือ "ล้างทั้งหมด" เพื่อปั้นใหม่
+              </p>
+            )}
+            {hasShield && !editing && (
               <p className="flex items-center gap-1 rounded-full bg-sky-100 px-3 py-1 text-xs font-medium text-sky-800">
                 <Shield size={13} /> มีโล่! กันการโจมตีครั้งแรกได้ 100%
+              </p>
+            )}
+            {hasShield && editing && !editing.has_shield && (
+              <p className="rounded-full bg-amber-100 px-3 py-1 text-center text-xs font-medium text-amber-800">
+                🛡️ โล่ได้เฉพาะตอนปั้นครั้งแรก (ใช้โล่สำรองจากซานต้าแทนได้)
               </p>
             )}
           </div>
@@ -620,15 +1057,16 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
           {/* ---- ถาดสติกเกอร์ + ฟอร์ม ---- */}
           <div className="order-3 flex flex-col gap-3">
             <div>
-              <p className="mb-1.5 text-sm font-medium text-slate-700">ถาดไอเทม (คลิกเพื่อแปะ)</p>
+              <p className="mb-1.5 text-sm font-medium text-slate-700">ถาดไอเทม (คลิกเพื่อวางกลางกระดาน)</p>
               <div className="grid grid-cols-5 gap-1.5">
                 {STICKERS.map((s) => (
                   <button
                     key={s.id}
                     title={s.label + (s.shield ? " (ได้โล่)" : "")}
                     onClick={() => {
-                      const uid = addSticker(s.id);
-                      setTool("sticker");
+                      // วางกลาง Canvas แล้วสลับเข้าโหมดจัดการสติกเกอร์ พร้อมเลือกไว้ทันที
+                      const uid = addSticker(s.id, W / 2, H / 2);
+                      setToolState("sticker");
                       setSelected(uid);
                     }}
                     className="relative flex aspect-square items-center justify-center rounded-xl bg-white/80 p-1.5 transition hover:-translate-y-0.5 hover:bg-white hover:shadow"
@@ -641,10 +1079,12 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
               </div>
             </div>
 
+            {!editing && (
             <div className="grid grid-cols-2 gap-2">
               <input className="field" placeholder="ชื่อเล่นคุณ" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
               <input className="field" placeholder="แผนก" value={dept} maxLength={40} onChange={(e) => setDept(e.target.value)} />
             </div>
+            )}
             <input className="field" placeholder="ตั้งชื่อตุ๊กตาหิมะ" value={snowmanName} maxLength={40} onChange={(e) => setSnowmanName(e.target.value)} />
             <textarea
               className="field min-h-20 resize-none"
@@ -653,6 +1093,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
               maxLength={280}
               onChange={(e) => setWish(e.target.value)}
             />
+            {!editing && (
             <label className="text-xs text-slate-600">
               PIN 4 หลัก (ใช้กู้ชีพตุ๊กตาจากเครื่องอื่น อย่าลืมนะ!)
               <input
@@ -664,6 +1105,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
               />
             </label>
+            )}
             {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <button
               onClick={save}
@@ -671,7 +1113,13 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
               className="flex items-center justify-center gap-2 rounded-2xl bg-[var(--pine)] px-4 py-3 font-display text-white shadow-lg transition hover:brightness-110 disabled:opacity-60"
             >
               {saving ? <Loader2 className="animate-spin" size={18} /> : <Save size={18} />}
-              {saving ? "กำลังพาไปยืนหน้าตึก..." : "บันทึก & วางที่ลานหน้าตึก"}
+              {saving
+                ? editing
+                  ? "กำลังบันทึก..."
+                  : "กำลังพาไปยืนหน้าตึก..."
+                : editing
+                  ? "บันทึกการแก้ไข"
+                  : "บันทึก & วางที่ลานหน้าตึก"}
             </button>
           </div>
         </div>

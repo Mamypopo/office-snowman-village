@@ -1,29 +1,10 @@
 import { NextRequest } from "next/server";
 import { clean, handleError, isUuid, json, pushTicker, supabaseAdmin } from "@/lib/server";
-import { TREE_ZONE } from "@/lib/constants";
+import { pickPosition } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
 const MAX_IMAGE_BYTES = 400 * 1024;
-
-/** สุ่มพิกัด 8–92% ไม่ให้ทับตัวเดิมและไม่ทับโซนต้นคริสต์มาส */
-function pickPosition(taken: { pos_x: number; pos_y: number }[]) {
-  const inTree = (x: number, y: number) =>
-    x > TREE_ZONE.x1 && x < TREE_ZONE.x2 && y > TREE_ZONE.y1 && y < TREE_ZONE.y2;
-  // เริ่มเว้นระยะกว้าง แล้วค่อยๆ ลดลงถ้าลานเริ่มแน่น
-  for (const spread of [1, 0.8, 0.6, 0.45, 0.3]) {
-    const gapX = 5.4 * spread;
-    const gapY = 20 * spread;
-    for (let i = 0; i < 250; i++) {
-      const x = 8 + Math.random() * 84;
-      const y = 8 + Math.random() * 84;
-      if (inTree(x, y)) continue;
-      const clash = taken.some((t) => Math.abs(t.pos_x - x) < gapX && Math.abs(t.pos_y - y) < gapY);
-      if (!clash) return { pos_x: +x.toFixed(2), pos_y: +y.toFixed(2) };
-    }
-  }
-  return { pos_x: +(8 + Math.random() * 84).toFixed(2), pos_y: +(80 + Math.random() * 12).toFixed(2) };
-}
 
 export async function POST(req: NextRequest) {
   try {
@@ -47,7 +28,7 @@ export async function POST(req: NextRequest) {
     if (!isWebp && image.type !== "image/png") return json({ error: "รองรับเฉพาะรูป webp/png" }, 400);
 
     const db = supabaseAdmin();
-    const { data: existing, error: exErr } = await db.from("snowmen").select("id, pos_x, pos_y, owner_uuid");
+    const { data: existing, error: exErr } = await db.from("snowmen").select("id, pos_x, pos_y, owner_uuid, status");
     if (exErr) throw exErr;
     if (existing?.some((s) => s.owner_uuid === owner_uuid))
       return json({ error: "คุณมีตุ๊กตาหิมะในหมู่บ้านแล้ว (1 คน 1 ตัว)" }, 409);

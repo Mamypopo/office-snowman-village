@@ -1,4 +1,5 @@
 import type { Identity } from "./types";
+import { demoApi, isDemo } from "./demo";
 
 const IDENTITY_KEY = "osv_identity";
 const PIN_KEY = "osv_pin";
@@ -64,6 +65,8 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init?: RequestInit & { json?: unknown }): Promise<T> {
+  // โหมดตัวอย่าง: ไม่เรียกเซิร์ฟเวอร์ ใช้ข้อมูลจำลองในเบราว์เซอร์แทน
+  if (isDemo()) return demoApi<T>(path, init, (m, st, d) => new ApiError(m, st, d));
   const { json, ...rest } = init ?? {};
   const res = await fetch(path, {
     ...rest,

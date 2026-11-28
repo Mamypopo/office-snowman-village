@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Heart, X, Crosshair, Loader2, KeyRound } from "lucide-react";
+import { Heart, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
 import { ITEM_INFO, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
@@ -19,12 +19,16 @@ interface Props {
   onRevive: (pin?: string) => Promise<boolean>;
   onShield: () => void;
   onRevenge: () => void;
+  /** เปิดหน้าดูใกล้ๆ */
+  onZoom: () => void;
+  /** แก้ไขตุ๊กตาของตัวเอง */
+  onEdit: () => void;
 }
 
 const REVIVE_TAPS = 3;
 
 export default function SnowmanCard({
-  s, rank, inventory, cooldownLeft, busy, onClose, onLike, onAttack, onRevive, onShield, onRevenge,
+  s, rank, inventory, cooldownLeft, busy, onClose, onLike, onAttack, onRevive, onShield, onRevenge, onZoom, onEdit,
 }: Props) {
   const state = damageState(s);
   const hpPct = Math.max(0, (s.hp / s.max_hp) * 100);
@@ -72,7 +76,12 @@ export default function SnowmanCard({
         </button>
 
         <div className="flex gap-4 p-5 pb-3">
-          <div className="relative flex h-36 w-30 shrink-0 items-end justify-center rounded-2xl bg-gradient-to-b from-sky-100 to-white">
+          <button
+            type="button"
+            onClick={onZoom}
+            title="ดูใกล้ๆ"
+            className="group relative flex h-36 w-30 shrink-0 items-end justify-center rounded-2xl bg-gradient-to-b from-sky-100 to-white transition hover:shadow-md"
+          >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={s.image_url}
@@ -84,7 +93,10 @@ export default function SnowmanCard({
               }}
             />
             {rank && <span className="absolute -left-2 -top-2 text-2xl">{["👑", "🥈", "🥉"][rank - 1]}</span>}
-          </div>
+            <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded-full bg-[var(--ink)]/70 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-90 transition group-hover:opacity-100">
+              <ZoomIn size={11} /> ดูใกล้ๆ
+            </span>
+          </button>
           <div className="min-w-0 flex-1 pr-6">
             <h3 className="truncate font-display text-xl text-[var(--ink)]">{s.snowman_name}</h3>
             <p className="truncate text-sm text-slate-600">
@@ -154,6 +166,9 @@ export default function SnowmanCard({
                   <Crosshair size={20} /> เอาคืน! ({s.last_attacker_name})
                 </button>
               )}
+              <button onClick={onEdit} className="btn-soft w-full justify-center py-2.5">
+                <Pencil size={15} /> แก้ไขตุ๊กตา (รูป / ชื่อ / คำอธิษฐาน)
+              </button>
               {!s.revenge_target_id && state !== "melted" && (
                 <p className="text-center text-xs text-slate-500">นี่ตุ๊กตาของคุณ ชวนเพื่อนมากดไลก์ขึ้นโพเดียมกัน!</p>
               )}
