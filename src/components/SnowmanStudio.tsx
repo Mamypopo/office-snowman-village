@@ -52,6 +52,8 @@ function makeCanvas(scale = 1) {
 
 /** ความละเอียดของชั้นแสงเงาที่ต้องเบลอ (ครึ่งหนึ่งพอ เพราะเบลออยู่แล้ว แต่เร็วขึ้นราว 4 เท่า) */
 const FX = 0.5;
+/** ความละเอียดรูปที่บันทึก (เท่าของกระดาน 300x360) */
+const EXPORT_SCALE = 2;
 
 let filterSupport: boolean | null = null;
 function canFilter() {
@@ -453,7 +455,8 @@ async function makePhotoSticker(file: File, frame: PhotoFrame): Promise<StickerD
       ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
     };
     if (frame === "circle") {
-      c.width = c.height = 220;
+      c.width = c.height = 440;
+      ctx.scale(2, 2);
       ctx.save();
       ctx.beginPath();
       ctx.arc(110, 110, 98, 0, Math.PI * 2);
@@ -471,8 +474,9 @@ async function makePhotoSticker(file: File, frame: PhotoFrame): Promise<StickerD
       ctx.arc(110, 110, 106, 0, Math.PI * 2);
       ctx.stroke();
     } else if (frame === "polaroid") {
-      c.width = 200;
-      c.height = 236;
+      c.width = 400;
+      c.height = 472;
+      ctx.scale(2, 2);
       ctx.fillStyle = "#ffffff";
       ctx.beginPath();
       ctx.roundRect(4, 4, 192, 228, 8);
@@ -487,7 +491,7 @@ async function makePhotoSticker(file: File, frame: PhotoFrame): Promise<StickerD
       ctx.textAlign = "center";
       ctx.fillText("♥ Merry Xmas ♥", 100, 214);
     } else {
-      const s = Math.min(1, 240 / Math.max(iw, ih));
+      const s = Math.min(1, 480 / Math.max(iw, ih));
       c.width = Math.max(1, Math.round(iw * s));
       c.height = Math.max(1, Math.round(ih * s));
       ctx.beginPath();
@@ -495,8 +499,8 @@ async function makePhotoSticker(file: File, frame: PhotoFrame): Promise<StickerD
       ctx.clip();
       ctx.drawImage(img, 0, 0, c.width, c.height);
     }
-    // ขนาดเริ่มต้นบนกระดาน 300x360 ราว 90px (ย่อขยายเองได้)
-    const w = 90;
+    // ขนาดเริ่มต้นบนกระดาน 300x360 ราว 120px (ย่อขยายเองได้)
+    const w = 120;
     const def: StickerDef = {
       id: `photo_${photoSeq++}`,
       label: "รูปของฉัน",
@@ -972,9 +976,12 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     const snow = makeCanvas();
     renderSnow(snow.getContext("2d")!, mask(), crease(), tmpRef.current);
 
-    const out = makeCanvas();
+    // บันทึกที่ 2 เท่าของกระดาน: สติกเกอร์ SVG/รูปที่อัปจะคมเวลาดูใกล้ๆ
+    const out = makeCanvas(EXPORT_SCALE);
     const ctx = out.getContext("2d")!;
-    ctx.drawImage(baseRef.current!, 0, 0);
+    ctx.scale(EXPORT_SCALE, EXPORT_SCALE);
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(baseRef.current!, 0, 0, W, H);
     ctx.drawImage(snow, 0, 0);
     ctx.drawImage(paintRef.current!, 0, 0);
     for (const p of stickers) {

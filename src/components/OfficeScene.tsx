@@ -212,6 +212,8 @@ function hasWebGL() {
 interface Props {
   /** หยุดเรนเดอร์ 3D ชั่วคราว (ตอนมีหน้าต่างเต็มจอบัง) */
   paused?: boolean;
+  /** ระดับซูมลาน (ลด dpr ตาม เพื่อให้จำนวนพิกเซลที่ต้องวาดไม่บวม) */
+  zoom?: number;
   night: boolean;
   /** โคนต้นคริสต์มาส เป็นสัดส่วนความสูงของโลก */
   treeAnchorY?: number;
@@ -219,7 +221,7 @@ interface Props {
   onBackdrop?: (is3d: boolean) => void;
 }
 
-export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, paused }: Props) {
+export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, paused, zoom = 1 }: Props) {
   const [photo, setPhoto] = useState<{ day: boolean; night: boolean }>({ day: false, night: false });
   const [webgl, setWebgl] = useState<boolean | null>(null);
 
@@ -237,7 +239,7 @@ export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, pau
   const is3d = !usePhoto && !!webgl;
   useEffect(() => onBackdrop?.(is3d), [is3d, onBackdrop]);
 
-  if (is3d) return <Office3D night={night} treeAnchorY={treeAnchorY} paused={paused} />;
+  if (is3d) return <Office3D night={night} treeAnchorY={treeAnchorY} paused={paused} zoom={zoom} />;
 
   // รูปถ่าย / SVG ใช้แค่ครึ่งบน (ลานด้านล่างเป็นพื้น CSS)
   return (

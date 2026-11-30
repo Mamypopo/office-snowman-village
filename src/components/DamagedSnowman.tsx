@@ -20,6 +20,8 @@ export function damageState(s: Pick<PublicSnowman, "hp" | "max_hp" | "status">) 
 const W = 300;
 const H = 360;
 const CELL = 10;
+/** ความละเอียดตอนวาดรอยแตก/ก้อนหิมะ (เท่าของ 300x360) ให้คมในหน้าดูใกล้ๆ */
+const K = 2;
 
 type Art = {
   img: HTMLImageElement;
@@ -153,8 +155,10 @@ function useArt(url: string) {
 
 /** รอยบุบ + รอยร้าว ตามสัดส่วนความเสียหาย d (0..1) */
 function drawDamage(ctx: CanvasRenderingContext2D, art: Art, seed: string, d: number) {
+  ctx.setTransform(K, 0, 0, K, 0, 0);
   ctx.clearRect(0, 0, W, H);
   ctx.globalCompositeOperation = "source-over";
+  ctx.imageSmoothingQuality = "high";
   ctx.drawImage(art.img, 0, 0, W, H);
   if (!art.alpha || d <= 0) return;
 
@@ -276,9 +280,10 @@ function makeChunks(art: Art, seed: string): Chunk[] {
         }
       if (!tot || n / tot < 0.14) continue;
       const c = document.createElement("canvas");
-      c.width = w;
-      c.height = h;
+      c.width = w * K;
+      c.height = h * K;
       const ctx = c.getContext("2d")!;
+      ctx.scale(K, K);
       ctx.beginPath();
       poly.forEach(([px, py], k) => (k ? ctx.lineTo(px - x, py - y) : ctx.moveTo(px - x, py - y)));
       ctx.closePath();
@@ -348,8 +353,8 @@ export default function DamagedSnowman({ s, crumbs = true, impactKey, artClassNa
             {damaged ? (
               <canvas
                 ref={setCanvas}
-                width={W}
-                height={H}
+                width={W * K}
+                height={H * K}
                 role="img"
                 aria-label={alt}
                 onClick={onArtClick}

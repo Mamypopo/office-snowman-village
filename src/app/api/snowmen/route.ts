@@ -4,7 +4,7 @@ import { pickPosition } from "@/lib/constants";
 
 export const dynamic = "force-dynamic";
 
-const MAX_IMAGE_BYTES = 400 * 1024;
+const MAX_IMAGE_BYTES = 1024 * 1024; // รูป 600x720 (2 เท่า) + รูปที่ผู้เล่นอัปแปะ
 
 export async function POST(req: NextRequest) {
   try {

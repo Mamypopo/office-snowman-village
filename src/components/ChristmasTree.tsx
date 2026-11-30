@@ -39,13 +39,13 @@ function hasWebGL() {
 }
 
 /** ต้นคริสต์มาส 3D (three.js) ถ้าเครื่องไม่รองรับ WebGL ใช้ภาพ SVG แทน */
-export default function ChristmasTree({ count, night, paused }: { count: number; night: boolean; paused?: boolean }) {
+export default function ChristmasTree({ count, night, paused, zoom }: { count: number; night: boolean; paused?: boolean; zoom?: number }) {
   const [webgl, setWebgl] = useState(false);
   useEffect(() => setWebgl(hasWebGL()), []);
   if (!webgl) return <ChristmasTreeSvg count={count} night={night} />;
   return (
     <div className="relative" style={{ width: 300, height: 380 }}>
-      <ChristmasTree3D count={count} night={night} paused={paused} />
+      <ChristmasTree3D count={count} night={night} paused={paused} zoom={zoom} />
     </div>
   );
 }

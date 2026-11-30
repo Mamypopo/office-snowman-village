@@ -3,7 +3,7 @@ import { clean, handleError, isUuid, json, keys, pushTicker, redis, supabaseAdmi
 
 export const dynamic = "force-dynamic";
 
-const MAX_IMAGE_BYTES = 400 * 1024;
+const MAX_IMAGE_BYTES = 1024 * 1024; // รูป 600x720 (2 เท่า) + รูปที่ผู้เล่นอัปแปะ
 const EDIT_COOLDOWN_SEC = 20;
 
 /**

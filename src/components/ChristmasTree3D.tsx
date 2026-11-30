@@ -344,14 +344,27 @@ function Tree({ count, night }: { count: number; night: boolean }) {
   );
 }
 
-export default function ChristmasTree3D({ count, night, paused = false }: { count: number; night: boolean; paused?: boolean }) {
+export default function ChristmasTree3D({
+  count,
+  night,
+  paused = false,
+  zoom = 1,
+}: {
+  count: number;
+  night: boolean;
+  paused?: boolean;
+  zoom?: number;
+}) {
   return (
     // ขยายพื้นที่วาดออกนอกกล่อง 300×380 เล็กน้อย กันรถไฟ/แสงดาวโดนตัด
     <div className="pointer-events-none absolute" style={{ left: -80, right: -80, top: -90, bottom: -30 }}>
       <Canvas
         frameloop={paused ? "never" : "always"}
         shadows="percentage"
-        dpr={[1, 1.75]}
+        // ต้นไม้ถูกย่อ/ขยายด้วย CSS transform (ตามขนาดลาน + ซูม) ซึ่งไม่ทำให้เกิด resize event
+        // → วัดขนาดจาก layout จริง (offsetSize) แล้วเพิ่ม dpr ตามซูมแทน ภาพจะคมและไม่โดนตัด
+        resize={{ offsetSize: true }}
+        dpr={[1, Math.min(3.5, 1.75 * zoom)]}
         gl={{ antialias: true, alpha: true }}
         camera={{ fov: 30, near: 0.5, far: 60, position: [0, 4.6, 16] }}
         onCreated={({ camera, gl }) => {

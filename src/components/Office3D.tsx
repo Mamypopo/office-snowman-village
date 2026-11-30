@@ -906,7 +906,17 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
   );
 }
 
-export default function Office3D({ night, treeAnchorY = 0.81, paused = false }: { night: boolean; treeAnchorY?: number; paused?: boolean }) {
+export default function Office3D({
+  night,
+  treeAnchorY = 0.81,
+  paused = false,
+  zoom = 1,
+}: {
+  night: boolean;
+  treeAnchorY?: number;
+  paused?: boolean;
+  zoom?: number;
+}) {
   const P = night ? PALETTE.night : PALETTE.day;
   return (
     <div className="absolute inset-0">
@@ -919,7 +929,8 @@ export default function Office3D({ night, treeAnchorY = 0.81, paused = false }: 
         className="absolute! inset-0"
         frameloop={paused ? "never" : "always"}
         shadows="percentage"
-        dpr={[1, 1.75]}
+        // ซูมแล้วผืนผ้าใบใหญ่ขึ้น zoom² เท่า → ลด dpr ลงตาม ให้งานวาดเท่าเดิม
+        dpr={[Math.max(0.6, 1 / zoom), Math.max(0.75, 1.75 / zoom)]}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         camera={{ fov: 31, near: 1, far: 260, position: [CAM_POS.x, CAM_POS.y, CAM_POS.z], manual: true }}
         onCreated={({ gl }) => {
