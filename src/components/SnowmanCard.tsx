@@ -6,6 +6,7 @@ import { Heart, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-r
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
 import { ITEM_INFO, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
+import DamagedSnowman from "./DamagedSnowman";
 
 interface Props {
   s: PublicSnowman;
@@ -82,16 +83,7 @@ export default function SnowmanCard({
             title="ดูใกล้ๆ"
             className="group relative flex h-36 w-30 shrink-0 items-end justify-center rounded-2xl bg-gradient-to-b from-sky-100 to-white transition hover:shadow-md"
           >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={s.image_url}
-              alt={s.snowman_name}
-              className="h-full w-full object-contain transition-transform"
-              style={{
-                transform: state === "melted" ? "scaleY(0.2)" : state === "hurt" ? "skewX(-8deg) scaleY(.88)" : undefined,
-                transformOrigin: "50% 100%",
-              }}
-            />
+            <DamagedSnowman s={s} alt={s.snowman_name} />
             {rank && <span className="absolute -left-2 -top-2 text-2xl">{["👑", "🥈", "🥉"][rank - 1]}</span>}
             <span className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded-full bg-[var(--ink)]/70 px-1.5 py-0.5 text-[10px] font-semibold text-white opacity-90 transition group-hover:opacity-100">
               <ZoomIn size={11} /> ดูใกล้ๆ

@@ -1,12 +1,25 @@
 /** ชิ้นส่วนสำเร็จรูป SVG สำหรับสตูดิโอปั้นตุ๊กตา (ขนาดเป็นพิกเซลบน canvas 300x360) */
+export type StickerCat = "hat" | "face" | "wear" | "item" | "deco";
+
+export const STICKER_CATS: { id: StickerCat; label: string }[] = [
+  { id: "hat", label: "🎩 หัว" },
+  { id: "face", label: "😊 หน้า" },
+  { id: "wear", label: "🧣 ชุด" },
+  { id: "item", label: "☕ ของใช้" },
+  { id: "deco", label: "✨ ตกแต่ง" },
+];
+
 export interface StickerDef {
   id: string;
   label: string;
   w: number;
   h: number;
+  cat?: StickerCat;
   /** แปะแล้วตุ๊กตาได้โล่ (has_shield) */
   shield?: boolean;
   svg: string;
+  /** รูปที่ผู้เล่นอัปโหลดเอง (data URL) — ใช้แทน svg */
+  src?: string;
 }
 
 const svg = (vb: string, body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${vb}">${body}</svg>`;
@@ -14,6 +27,7 @@ const svg = (vb: string, body: string) => `<svg xmlns="http://www.w3.org/2000/sv
 export const STICKERS: StickerDef[] = [
   {
     id: "santa_hat",
+    cat: "hat",
     label: "หมวกซานต้า",
     w: 96,
     h: 78,
@@ -28,6 +42,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "beanie",
+    cat: "hat",
     label: "หมวกไหมพรม",
     w: 90,
     h: 74,
@@ -43,6 +58,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "antlers",
+    cat: "hat",
     label: "เขากวางเรนเดียร์",
     w: 130,
     h: 76,
@@ -57,6 +73,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "carrot_nose",
+    cat: "face",
     label: "จมูกแครอท",
     w: 58,
     h: 26,
@@ -69,6 +86,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "sunglasses",
+    cat: "face",
     label: "แว่นกันแดด",
     w: 96,
     h: 34,
@@ -83,6 +101,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "cartoon_eyes",
+    cat: "face",
     label: "ตาการ์ตูน",
     w: 76,
     h: 40,
@@ -98,6 +117,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "scarf",
+    cat: "wear",
     label: "ผ้าพันคอ",
     w: 120,
     h: 72,
@@ -112,6 +132,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "necktie",
+    cat: "wear",
     label: "เนกไท",
     w: 36,
     h: 84,
@@ -124,6 +145,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "coffee_mug",
+    cat: "item",
     label: "แก้วกาแฟ",
     w: 58,
     h: 66,
@@ -138,6 +160,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "keyboard",
+    cat: "item",
     label: "คีย์บอร์ด",
     w: 110,
     h: 44,
@@ -155,6 +178,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "gift_box",
+    cat: "deco",
     label: "กล่องของขวัญ",
     w: 62,
     h: 64,
@@ -169,6 +193,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "helmet",
+    cat: "hat",
     label: "หมวกกันน็อก",
     w: 104,
     h: 66,
@@ -185,6 +210,7 @@ export const STICKERS: StickerDef[] = [
   },
   {
     id: "ice_shield",
+    cat: "deco",
     label: "โล่น้ำแข็ง",
     w: 70,
     h: 84,
@@ -199,10 +225,235 @@ export const STICKERS: StickerDef[] = [
        <path d="M18 22 L 30 18 M16 32 L 20 30" stroke="#fff" stroke-width="3" stroke-linecap="round"/>`,
     ),
   },
+  // ---------- หัว ----------
+  {
+    id: "earmuffs",
+    cat: "hat",
+    label: "ที่ปิดหูขนฟู",
+    w: 112,
+    h: 70,
+    svg: svg(
+      "0 0 120 76",
+      `<path d="M18 52 C 18 12, 102 12, 102 52" stroke="#c8243a" stroke-width="7" fill="none" stroke-linecap="round"/>
+       <path d="M24 40 C 30 22, 90 22, 96 40" stroke="#ff6b7a" stroke-width="2" fill="none" opacity=".6"/>
+       <g fill="#ffffff" stroke="#dbe7f3" stroke-width="1.5">
+         <circle cx="17" cy="54" r="15"/><circle cx="8" cy="46" r="7"/><circle cx="26" cy="44" r="7"/><circle cx="7" cy="62" r="7"/><circle cx="27" cy="64" r="7"/><circle cx="17" cy="68" r="6"/>
+         <circle cx="103" cy="54" r="15"/><circle cx="94" cy="44" r="7"/><circle cx="112" cy="46" r="7"/><circle cx="93" cy="64" r="7"/><circle cx="113" cy="62" r="7"/><circle cx="103" cy="68" r="6"/>
+       </g>
+       <circle cx="17" cy="54" r="8" fill="#ffd1dc"/><circle cx="103" cy="54" r="8" fill="#ffd1dc"/>`,
+    ),
+  },
+  {
+    id: "headphones",
+    cat: "hat",
+    label: "หูฟัง",
+    w: 112,
+    h: 76,
+    svg: svg(
+      "0 0 120 82",
+      `<path d="M16 52 C 16 6, 104 6, 104 52" stroke="#2b2f45" stroke-width="8" fill="none" stroke-linecap="round"/>
+       <path d="M26 30 C 40 14, 80 14, 94 30" stroke="#5b6283" stroke-width="2" fill="none" opacity=".7"/>
+       <rect x="2" y="40" width="24" height="38" rx="10" fill="#3d7be0"/><rect x="94" y="40" width="24" height="38" rx="10" fill="#3d7be0"/>
+       <rect x="20" y="46" width="9" height="26" rx="4" fill="#2b2f45"/><rect x="91" y="46" width="9" height="26" rx="4" fill="#2b2f45"/>
+       <path d="M8 48 V70" stroke="#8fb6f2" stroke-width="3" stroke-linecap="round"/><path d="M100 48 V70" stroke="#8fb6f2" stroke-width="3" stroke-linecap="round"/>`,
+    ),
+  },
+  // ---------- หน้า ----------
+  {
+    id: "mouth_smile",
+    cat: "face",
+    label: "ปากยิ้ม",
+    w: 58,
+    h: 26,
+    svg: svg("0 0 60 26", `<path d="M6 6 Q 30 30, 54 6" stroke="#2b2b35" stroke-width="5" fill="none" stroke-linecap="round"/>`),
+  },
+  {
+    id: "mouth_grin",
+    cat: "face",
+    label: "ยิ้มเห็นฟัน",
+    w: 54,
+    h: 32,
+    svg: svg(
+      "0 0 56 32",
+      `<path d="M4 5 H52 Q 50 30, 28 30 Q 6 30, 4 5 Z" fill="#5a1e2b"/>
+       <path d="M8 5 H48 V11 Q 28 14, 8 11 Z" fill="#fff"/>
+       <ellipse cx="28" cy="24" rx="10" ry="5" fill="#ff7b8e"/>`,
+    ),
+  },
+  {
+    id: "mouth_tongue",
+    cat: "face",
+    label: "แลบลิ้น",
+    w: 52,
+    h: 38,
+    svg: svg(
+      "0 0 54 38",
+      `<path d="M20 13 Q 20 35, 28 35 Q 36 35, 36 13 Z" fill="#ff7b8e" stroke="#d9566b" stroke-width="1.5"/>
+       <path d="M28 17 V28" stroke="#d9566b" stroke-width="1.5" stroke-linecap="round"/>
+       <path d="M4 8 Q 27 24, 50 8" stroke="#2b2b35" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+    ),
+  },
+  {
+    id: "cheeks",
+    cat: "face",
+    label: "แก้มชมพู",
+    w: 92,
+    h: 22,
+    svg: svg(
+      "0 0 92 22",
+      `<ellipse cx="14" cy="11" rx="13" ry="8" fill="#ff9fb2" opacity=".75"/><ellipse cx="78" cy="11" rx="13" ry="8" fill="#ff9fb2" opacity=".75"/>
+       <path d="M8 9 L11 13 M14 8 L17 12 M72 9 L75 13 M78 8 L81 12" stroke="#fff" stroke-width="1.5" stroke-linecap="round" opacity=".8"/>`,
+    ),
+  },
+  {
+    id: "eyebrows",
+    cat: "face",
+    label: "คิ้ว",
+    w: 88,
+    h: 22,
+    svg: svg(
+      "0 0 88 22",
+      `<path d="M6 16 Q 18 3, 34 9" stroke="#3b2a20" stroke-width="5" fill="none" stroke-linecap="round"/>
+       <path d="M54 9 Q 70 3, 82 16" stroke="#3b2a20" stroke-width="5" fill="none" stroke-linecap="round"/>`,
+    ),
+  },
+  // ---------- ชุด ----------
+  {
+    id: "mitten",
+    cat: "wear",
+    label: "ถุงมือ",
+    w: 42,
+    h: 54,
+    svg: svg(
+      "0 0 44 56",
+      `<ellipse cx="34" cy="24" rx="7" ry="11" transform="rotate(30 34 24)" fill="#d6304a"/>
+       <path d="M6 20 C 6 4, 32 4, 32 20 V42 H6 Z" fill="#e23a55"/>
+       <path d="M10 18 H28 M10 26 H28" stroke="#fff" stroke-width="2.5" stroke-dasharray="3 3" opacity=".85"/>
+       <rect x="3" y="40" width="32" height="13" rx="5" fill="#fff" stroke="#dbe7f3" stroke-width="1.5"/>`,
+    ),
+  },
+  {
+    id: "name_badge",
+    cat: "wear",
+    label: "ป้ายชื่อพนักงาน",
+    w: 62,
+    h: 82,
+    svg: svg(
+      "0 0 64 84",
+      `<path d="M14 0 L28 30 M50 0 L36 30" stroke="#3d7be0" stroke-width="5" stroke-linecap="round"/>
+       <rect x="25" y="26" width="14" height="9" rx="2" fill="#9aa3b5"/>
+       <rect x="4" y="32" width="56" height="48" rx="6" fill="#fff" stroke="#cbd5e1" stroke-width="2"/>
+       <path d="M4 44 V38 Q 4 32, 10 32 H54 Q 60 32, 60 38 V44 Z" fill="#c8243a"/>
+       <text x="32" y="41.5" font-size="7.5" font-family="sans-serif" font-weight="700" fill="#fff" text-anchor="middle">SEMED</text>
+       <circle cx="18" cy="61" r="9" fill="#dbeafe"/><circle cx="18" cy="58" r="3.5" fill="#94a3b8"/><path d="M11 67 Q 18 60, 25 67" fill="#94a3b8"/>
+       <rect x="31" y="54" width="23" height="4" rx="2" fill="#94a3b8"/><rect x="31" y="62" width="16" height="4" rx="2" fill="#cbd5e1"/>`,
+    ),
+  },
+  // ---------- ของใช้ ----------
+  {
+    id: "laptop",
+    cat: "item",
+    label: "แล็ปท็อป",
+    w: 104,
+    h: 72,
+    svg: svg(
+      "0 0 120 84",
+      `<rect x="16" y="4" width="88" height="58" rx="5" fill="#2b2f45"/>
+       <rect x="22" y="10" width="76" height="46" rx="2" fill="#7cc4ef"/>
+       <path d="M28 50 L52 16 H66 L42 50 Z" fill="#fff" opacity=".25"/>
+       <path d="M60 24 l5 9 l-5 9 l-5 -9 z" stroke="#fff" stroke-width="2" fill="none" opacity=".9"/>
+       <path d="M4 64 H116 L108 78 Q 107 80, 104 80 H16 Q 13 80, 12 78 Z" fill="#c3cad8"/>
+       <rect x="50" y="67" width="20" height="5" rx="2" fill="#a8b0c0"/>`,
+    ),
+  },
+  {
+    id: "lunchbox",
+    cat: "item",
+    label: "ปิ่นโต",
+    w: 58,
+    h: 84,
+    svg: svg(
+      "0 0 64 92",
+      `<path d="M14 28 V10 Q 14 4, 20 4 H44 Q 50 4, 50 10 V28" stroke="#8a96a8" stroke-width="4" fill="none"/>
+       <rect x="8" y="24" width="48" height="21" rx="5" fill="#3fa36b"/>
+       <rect x="8" y="46" width="48" height="21" rx="5" fill="#e7a83a"/>
+       <rect x="8" y="68" width="48" height="21" rx="5" fill="#d6304a"/>
+       <path d="M8 34 H56 M8 56 H56 M8 78 H56" stroke="#fff" stroke-width="2" opacity=".55"/>
+       <circle cx="32" cy="24" r="4" fill="#8a96a8"/>`,
+    ),
+  },
+  {
+    id: "broom",
+    cat: "item",
+    label: "ไม้กวาด",
+    w: 44,
+    h: 120,
+    svg: svg(
+      "0 0 44 120",
+      `<rect x="19" y="0" width="6" height="76" rx="3" fill="#8b5a2b"/>
+       <path d="M12 78 H32 L42 117 Q 42 119, 40 119 H4 Q 2 119, 2 117 Z" fill="#e7c26a"/>
+       <path d="M14 80 L8 117 M19 80 L16 117 M25 80 L28 117 M30 80 L36 117" stroke="#c79a3d" stroke-width="1.6"/>
+       <rect x="13" y="72" width="18" height="9" rx="2" fill="#c8243a"/>`,
+    ),
+  },
+  // ---------- ตกแต่ง ----------
+  {
+    id: "bell",
+    cat: "deco",
+    label: "กระดิ่ง",
+    w: 58,
+    h: 62,
+    svg: svg(
+      "0 0 64 68",
+      `<path d="M32 14 C 18 14, 14 28, 14 40 C 14 48, 8 50, 8 55 H56 C 56 50, 50 48, 50 40 C 50 28, 46 14, 32 14 Z" fill="#f4c152" stroke="#d39b22" stroke-width="2"/>
+       <path d="M22 26 C 20 32, 20 38, 20 44" stroke="#fff3c4" stroke-width="4" fill="none" stroke-linecap="round"/>
+       <circle cx="32" cy="59" r="6" fill="#d39b22"/>
+       <path d="M32 14 C 22 2, 12 6, 18 14 Z M32 14 C 42 2, 52 6, 46 14 Z" fill="#c8243a"/><circle cx="32" cy="13" r="4" fill="#a81f33"/>`,
+    ),
+  },
+  {
+    id: "star",
+    cat: "deco",
+    label: "ดาว",
+    w: 62,
+    h: 60,
+    svg: svg(
+      "0 0 100 96",
+      `<polygon points="50,6 62,36 95,37 69,58 79,90 50,72 21,90 31,58 5,37 38,36" fill="#ffd447" stroke="#f2a81d" stroke-width="5" stroke-linejoin="round"/>
+       <path d="M42 34 L48 22" stroke="#fff6c8" stroke-width="5" stroke-linecap="round"/>`,
+    ),
+  },
+  {
+    id: "string_lights",
+    cat: "deco",
+    label: "ไฟประดับ",
+    w: 150,
+    h: 46,
+    svg: svg(
+      "0 0 160 50",
+      `<path d="M2 8 Q 40 30, 80 12 Q 120 -4, 158 16" stroke="#2f5d3a" stroke-width="2.5" fill="none"/>` +
+        (
+          [
+            [16, 14, "#ff4d5e"],
+            [40, 20, "#ffd447"],
+            [64, 17, "#3ee07f"],
+            [88, 10, "#4aa8de"],
+            [112, 6, "#ff7ad9"],
+            [136, 8, "#ffd447"],
+          ] as const
+        )
+          .map(
+            ([x, y, c]) =>
+              `<rect x="${x - 3}" y="${y}" width="6" height="5" rx="1" fill="#2f5d3a"/><ellipse cx="${x}" cy="${y + 13}" rx="5.5" ry="8" fill="${c}"/><ellipse cx="${x - 1.5}" cy="${y + 10}" rx="1.6" ry="3" fill="#fff" opacity=".7"/>`,
+          )
+          .join(""),
+    ),
+  },
 ];
 
 export const STICKER_MAP = Object.fromEntries(STICKERS.map((s) => [s.id, s])) as Record<string, StickerDef>;
 
 export function stickerUrl(def: StickerDef) {
+  if (def.src) return def.src;
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(def.svg)}`;
 }

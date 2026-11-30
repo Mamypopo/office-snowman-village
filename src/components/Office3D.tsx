@@ -906,7 +906,7 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
   );
 }
 
-export default function Office3D({ night, treeAnchorY = 0.81 }: { night: boolean; treeAnchorY?: number }) {
+export default function Office3D({ night, treeAnchorY = 0.81, paused = false }: { night: boolean; treeAnchorY?: number; paused?: boolean }) {
   const P = night ? PALETTE.night : PALETTE.day;
   return (
     <div className="absolute inset-0">
@@ -917,6 +917,7 @@ export default function Office3D({ night, treeAnchorY = 0.81 }: { night: boolean
       />
       <Canvas
         className="absolute! inset-0"
+        frameloop={paused ? "never" : "always"}
         shadows="percentage"
         dpr={[1, 1.75]}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}

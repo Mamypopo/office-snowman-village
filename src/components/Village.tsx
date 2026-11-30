@@ -58,6 +58,8 @@ export default function Village() {
   const [boardOpen, setBoardOpen] = useState(false);
   /** อัลบั้ม / ดูใกล้ๆ (startId = เปิดดูตัวนี้ทันที) */
   const [gallery, setGallery] = useState<{ startId: string | null } | null>(null);
+  /** หน้าต่างเต็มจอบังฉากอยู่ → หยุดเรนเดอร์ 3D ให้เครื่องว่างไปทำงานอื่น */
+  const sceneHidden = studioOpen || !!gallery;
   /** ตุ๊กตาที่กำลังแก้ไขในสตูดิโอ (null = ปั้นใหม่) */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -248,7 +250,7 @@ export default function Village() {
       setSelectedId(null);
       await fly(s.id, WEAPON_EMOJI[weapon]);
       const text = r.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!" : r.result === "MELTED" ? "💧 ละลาย!" : `-${r.damage}`;
-      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text } }));
+      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text, impact: r.result !== "SHIELD_BROKEN" } }));
       patchSnowman(s.id, {
         hp: r.hp,
         has_shield: r.result === "SHIELD_BROKEN" ? false : s.has_shield,
@@ -470,7 +472,7 @@ export default function Village() {
       <div ref={worldRef} className="world-scroll absolute inset-0 isolate overflow-x-auto overflow-y-hidden">
         <div className="relative h-full" style={{ width: "max(100vw, 1700px)" }}>
           <div className="absolute inset-0">
-            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} />
+            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} paused={sceneHidden} />
           </div>
 
           <div ref={yardRef} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
@@ -479,7 +481,7 @@ export default function Village() {
               className="absolute left-1/2"
               style={{ top: "46%", transform: `translate(-50%, -100%) scale(${1.05 * yardScale})`, transformOrigin: "50% 100%", zIndex: zOf(46) }}
             >
-              <ChristmasTree count={snowmen.length} night={night} />
+              <ChristmasTree count={snowmen.length} night={night} paused={sceneHidden} />
             </div>
 
             {/* โพเดียม Top 3 */}

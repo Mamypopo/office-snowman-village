@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { ChevronLeft, ChevronRight, Heart, MapPin, Search, Snowflake, X, ZoomIn, ZoomOut } from "lucide-react";
 import type { PublicSnowman } from "@/lib/types";
 import { damageState } from "./SnowmanSprite";
+import DamagedSnowman from "./DamagedSnowman";
 
 /**
  * อัลบั้มตุ๊กตาหิมะ + หน้าดูใกล้ๆ (Showcase)
@@ -150,14 +151,9 @@ export default function SnowmanGallery({ snowmen, top3Ids, startId, onClose, onO
                     className="group flex flex-col overflow-hidden rounded-2xl bg-white/80 text-left shadow-sm transition hover:-translate-y-0.5 hover:bg-white hover:shadow-md"
                   >
                     <div className="relative aspect-[5/6] bg-gradient-to-b from-sky-100 via-white to-sky-50">
-                      {/* eslint-disable-next-line @next/next/no-img-element */}
-                      <img
-                        src={s.image_url}
-                        alt={s.snowman_name}
-                        loading="lazy"
-                        className="h-full w-full object-contain p-1 transition group-hover:scale-105"
-                        style={st === "melted" ? { filter: "saturate(.5) opacity(.55)" } : undefined}
-                      />
+                      <div className="absolute inset-1 transition group-hover:scale-105">
+                        <DamagedSnowman s={s} alt={s.snowman_name} lazy crumbs={false} />
+                      </div>
                       {rank && <span className="absolute left-1.5 top-1 text-lg">{["👑", "🥈", "🥉"][rank - 1]}</span>}
                       {s.is_mine && <span className="absolute right-1.5 top-1 text-sm">⭐</span>}
                       {st === "melted" && (
@@ -247,7 +243,6 @@ function Showcase({
   const st = damageState(s);
   const rank = rankOf(s.id);
   const hpPct = Math.max(0, Math.min(100, (s.hp / s.max_hp) * 100));
-  const imgTransform = st === "melted" ? "scaleY(0.18)" : st === "hurt" ? "skewX(-8deg) scaleY(.88)" : undefined;
 
   return (
     <motion.div
@@ -337,12 +332,10 @@ function Showcase({
                   transition={{ duration: 3.2, repeat: Infinity, ease: "easeInOut" }}
                   className="relative h-full w-full"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={s.image_url}
+                  <DamagedSnowman
+                    s={s}
                     alt={s.snowman_name}
-                    draggable={false}
-                    onClick={(e) => {
+                    onArtClick={(e) => {
                       if (st === "melted") return;
                       const r = e.currentTarget.getBoundingClientRect();
                       setZoom((z) =>
@@ -351,12 +344,11 @@ function Showcase({
                           : { on: true, ox: ((e.clientX - r.left) / r.width) * 100, oy: ((e.clientY - r.top) / r.height) * 100 },
                       );
                     }}
-                    className="h-full w-full select-none object-contain object-bottom transition-transform duration-300 drop-shadow-[0_10px_18px_rgba(10,20,60,.45)]"
-                    style={{
-                      transform: zoom.on ? "scale(1.9)" : imgTransform,
+                    artClassName="select-none transition-transform duration-300 drop-shadow-[0_10px_18px_rgba(10,20,60,.45)]"
+                    artStyle={{
+                      transform: zoom.on ? "scale(1.9)" : undefined,
                       transformOrigin: zoom.on ? `${zoom.ox}% ${zoom.oy}%` : "50% 100%",
-                      cursor: st === "melted" ? "default" : zoom.on ? "zoom-out" : "zoom-in",
-                      filter: st === "melted" ? "saturate(.6)" : undefined,
+                      cursor: zoom.on ? "zoom-out" : "zoom-in",
                     }}
                   />
                   {st === "melted" && (

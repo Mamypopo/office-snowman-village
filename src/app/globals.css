@@ -255,6 +255,42 @@ body {
   0%, 100% { transform: scale(1); }
   50% { transform: scale(1.08); }
 }
+/* ---------- ความเสียหายของตุ๊กตา ---------- */
+.snow-crumb,
+.snow-chip {
+  position: absolute;
+  border-radius: 45% 55% 50% 50%;
+  background: radial-gradient(circle at 35% 30%, #fff, #e6eefa 60%, #b9cbe8);
+  pointer-events: none;
+}
+.snow-crumb {
+  opacity: 0;
+  animation: crumb-fall 3.4s ease-in infinite;
+}
+.snow-chip {
+  animation: chip-fly 0.75s cubic-bezier(0.2, 0.7, 0.4, 1) forwards;
+}
+.puddle-seep {
+  animation: seep 2.6s 0.6s ease-out both, puddle 3s 3.2s ease-in-out infinite;
+}
+.is-night .snow-rubble svg {
+  filter: brightness(0.84) saturate(1.3) hue-rotate(8deg);
+}
+@keyframes crumb-fall {
+  0% { opacity: 0; transform: translate(0, 0) rotate(0deg); }
+  10% { opacity: 1; }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(4px, 60px) rotate(120deg); }
+}
+@keyframes chip-fly {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+  70% { opacity: 1; }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy) + 26px)) scale(0.6); }
+}
+@keyframes seep {
+  0% { opacity: 0; transform: translateX(-50%) scale(0.25, 0.4); }
+  100% { opacity: 1; transform: translateX(-50%) scale(1); }
+}
 @keyframes drip {
   0% { opacity: 0; transform: translateY(0) scale(0.6); }
   20% { opacity: 1; }
@@ -278,7 +314,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wobble, .twinkle, .twinkle-slow, .star-pulse, .train, .puddle, .drip {
+  .wobble, .twinkle, .twinkle-slow, .star-pulse, .train, .puddle, .drip, .snow-crumb, .snow-chip, .puddle-seep {
     animation: none;
   }
 }

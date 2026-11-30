@@ -344,11 +344,12 @@ function Tree({ count, night }: { count: number; night: boolean }) {
   );
 }
 
-export default function ChristmasTree3D({ count, night }: { count: number; night: boolean }) {
+export default function ChristmasTree3D({ count, night, paused = false }: { count: number; night: boolean; paused?: boolean }) {
   return (
     // ขยายพื้นที่วาดออกนอกกล่อง 300×380 เล็กน้อย กันรถไฟ/แสงดาวโดนตัด
     <div className="pointer-events-none absolute" style={{ left: -80, right: -80, top: -90, bottom: -30 }}>
       <Canvas
+        frameloop={paused ? "never" : "always"}
         shadows="percentage"
         dpr={[1, 1.75]}
         gl={{ antialias: true, alpha: true }}

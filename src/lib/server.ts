@@ -20,9 +20,11 @@ export function supabaseAdmin(): SupabaseClient {
 
 export function redis(): Redis {
   if (_redis) return _redis;
-  const url = process.env.UPSTASH_REDIS_REST_URL;
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token) throw new ConfigError("ยังไม่ได้ตั้งค่า UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN ใน .env.local");
+  // เชื่อม Upstash ผ่าน Vercel Marketplace จะได้ชื่อ KV_REST_API_* แทน รับได้ทั้งสองแบบ
+  const url = process.env.UPSTASH_REDIS_REST_URL ?? process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN ?? process.env.KV_REST_API_TOKEN;
+  if (!url || !token)
+    throw new ConfigError("ยังไม่ได้ตั้งค่า UPSTASH_REDIS_REST_URL / UPSTASH_REDIS_REST_TOKEN (หรือ KV_REST_API_URL / KV_REST_API_TOKEN)");
   _redis = new Redis({ url, token });
   return _redis;
 }

@@ -3,9 +3,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
 import {
-  Brush, Eraser, Paintbrush, Sticker, Undo2, Trash2, Wand2, X, Save, RotateCw, Loader2, Shield, Maximize2,
+  Brush, Eraser, Paintbrush, Sticker, Undo2, Trash2, Wand2, X, Save, RotateCw, Loader2, Shield, Maximize2, ImagePlus,
 } from "lucide-react";
-import { STICKERS, STICKER_MAP, stickerUrl, type StickerDef } from "@/lib/stickers";
+import { STICKERS, STICKER_CATS, STICKER_MAP, stickerUrl, type StickerCat, type StickerDef } from "@/lib/stickers";
 import { api, ApiError, loadPin, savePin } from "@/lib/client";
 import type { Identity, PublicSnowman } from "@/lib/types";
 
@@ -43,12 +43,15 @@ interface Snapshot {
 /* เส้นที่ลากทับกันจึงหลอมเป็นรูปทรงเดียว แล้วค่อยลงแสงเงาทั้งก้อนตอนแสดงผล */
 /* ================================================================== */
 
-function makeCanvas() {
+function makeCanvas(scale = 1) {
   const c = document.createElement("canvas");
-  c.width = W;
-  c.height = H;
+  c.width = Math.round(W * scale);
+  c.height = Math.round(H * scale);
   return c;
 }
+
+/** ความละเอียดของชั้นแสงเงาที่ต้องเบลอ (ครึ่งหนึ่งพอ เพราะเบลออยู่แล้ว แต่เร็วขึ้นราว 4 เท่า) */
+const FX = 0.5;
 
 let filterSupport: boolean | null = null;
 function canFilter() {
@@ -60,27 +63,38 @@ function canFilter() {
   return filterSupport;
 }
 
-/** เบลอภาพ (ใช้ ctx.filter ถ้ามี ไม่งั้นย่อ-ขยายแทน รองรับ Safari รุ่นเก่า) */
+/**
+ * เบลอภาพ src ลง dst (ย่อ/ขยายให้พอดี dst) — radius เป็นพิกเซลของ dst
+ * ใช้ ctx.filter ถ้ามี ไม่งั้นย่อ-ขยายแทน รองรับ Safari รุ่นเก่า
+ */
+const smallCache = new Map<string, HTMLCanvasElement>();
 function blurInto(dst: HTMLCanvasElement, src: HTMLCanvasElement, radius: number) {
   const d = dst.getContext("2d")!;
-  d.clearRect(0, 0, W, H);
+  const dw = dst.width, dh = dst.height;
+  d.clearRect(0, 0, dw, dh);
   if (canFilter()) {
     d.filter = `blur(${radius}px)`;
-    d.drawImage(src, 0, 0);
+    d.drawImage(src, 0, 0, dw, dh);
     d.filter = "none";
     return dst;
   }
   const f = Math.max(1, radius / 1.5);
-  const sw = Math.max(1, Math.round(W / f));
-  const sh = Math.max(1, Math.round(H / f));
-  const small = document.createElement("canvas");
-  small.width = sw;
-  small.height = sh;
+  const sw = Math.max(1, Math.round(dw / f));
+  const sh = Math.max(1, Math.round(dh / f));
+  const key = `${sw}x${sh}`;
+  let small = smallCache.get(key);
+  if (!small) {
+    small = document.createElement("canvas");
+    small.width = sw;
+    small.height = sh;
+    smallCache.set(key, small);
+  }
   const s = small.getContext("2d")!;
+  s.clearRect(0, 0, sw, sh);
   s.imageSmoothingQuality = "high";
   s.drawImage(src, 0, 0, sw, sh);
   d.imageSmoothingQuality = "high";
-  d.drawImage(small, 0, 0, W, H);
+  d.drawImage(small, 0, 0, dw, dh);
   return dst;
 }
 
@@ -109,20 +123,22 @@ function renderSnow(
   crease: HTMLCanvasElement,
   tmp: [HTMLCanvasElement, HTMLCanvasElement],
 ) {
+  // a, b เป็นผืนครึ่งความละเอียด (FX): ทำงานเบลอทั้งหมดบนผืนเล็ก แล้วขยายกลับตอนวาดลง out
   const [a, b] = tmp;
+  const aw = a.width, ah = a.height, k = aw / W;
   out.clearRect(0, 0, W, H);
 
   // ชั้นสีที่เกิดเฉพาะ "นอก mask ที่ถูกเลื่อน" แล้วเบลอ → ไปตกที่ขอบด้านตรงข้ามของทุกส่วนนูน
   const edgeLayer = (color: string, dx: number, dy: number, blur: number) => {
     const ac = a.getContext("2d")!;
     ac.globalCompositeOperation = "source-over";
-    ac.clearRect(0, 0, W, H);
+    ac.clearRect(0, 0, aw, ah);
     ac.fillStyle = color;
-    ac.fillRect(0, 0, W, H);
+    ac.fillRect(0, 0, aw, ah);
     ac.globalCompositeOperation = "destination-out";
-    ac.drawImage(mask, dx, dy);
+    ac.drawImage(mask, dx * k, dy * k, aw, ah);
     ac.globalCompositeOperation = "source-over";
-    blurInto(b, a, blur);
+    blurInto(b, a, blur * k);
     return b;
   };
 
@@ -144,18 +160,18 @@ function renderSnow(
   out.fillRect(0, 0, W, H);
   // 3) เงาฟ้าอ่อนด้านล่าง: กว้างๆ #dbeafe + แนบขอบเข้มขึ้นนิด
   out.globalAlpha = 1;
-  out.drawImage(edgeLayer("#dbeafe", 0, -16, 12), 0, 0);
+  out.drawImage(edgeLayer("#dbeafe", 0, -16, 12), 0, 0, W, H);
   out.globalAlpha = 0.7;
-  out.drawImage(edgeLayer("#bcd3f1", 0, -5, 4), 0, 0);
+  out.drawImage(edgeLayer("#bcd3f1", 0, -5, 4), 0, 0, W, H);
   // 4) ไฮไลต์ขาวสว่างด้านบน-ซ้าย
   out.globalAlpha = 0.95;
-  out.drawImage(edgeLayer("#ffffff", -3, 9, 7), 0, 0);
+  out.drawImage(edgeLayer("#ffffff", -3, 9, 7), 0, 0, W, H);
   // 5) ขอบมนรอบตัว (นุ่มเหมือนดินปั้น)
   out.globalAlpha = 0.45;
-  out.drawImage(edgeLayer("#cfe0f6", 0, 0, 3), 0, 0);
+  out.drawImage(edgeLayer("#cfe0f6", 0, 0, 3), 0, 0, W, H);
   // 6) ร่องสลัก (เช่น ลายกล้าม) เป็นเงาฟ้านุ่มๆ + ขอบสว่างใต้ร่อง ให้ดูกดลงไปในเนื้อหิมะ
   out.globalAlpha = 0.55;
-  out.drawImage(blurInto(a, crease, 2.2), 0, 1.5);
+  out.drawImage(blurInto(a, crease, 2.2 * k), 0, 1.5, W, H);
   out.globalAlpha = 0.9;
   out.drawImage(crease, 0, 0);
   // 7) เกล็ดละเอียด
@@ -183,7 +199,7 @@ const mirror = (s: Shape): Shape => {
 };
 const both = (s: Shape[]) => [...s, ...s.map(mirror)];
 
-type PresetId = "two" | "three" | "bear" | "cat" | "muscle";
+type PresetId = "two" | "three" | "bear" | "cat" | "muscle" | "penguin" | "rabbit" | "reindeer" | "santa" | "lying" | "heart" | "desk";
 const PRESETS: Record<PresetId, Preset> = {
   two: {
     shapes: [{ k: "c", x: 150, y: 262, r: 80 }, { k: "c", x: 150, y: 140, r: 56 }],
@@ -259,7 +275,255 @@ const PRESETS: Record<PresetId, Preset> = {
       p.restore();
     },
   },
+  penguin: {
+    shapes: [
+      { k: "e", x: 150, y: 252, rx: 78, ry: 92 }, // ตัวทรงไข่
+      { k: "c", x: 150, y: 140, r: 50 },
+      ...both([
+        { k: "e", x: 80, y: 240, rx: 16, ry: 46, rot: 0.45 }, // ปีก
+        { k: "e", x: 124, y: 342, rx: 26, ry: 11 }, // เท้า
+      ]),
+    ],
+    head: [150, 140, 50],
+    body: [150, 258, 76],
+    details: (p) =>
+      carve(p, (c) => {
+        c.ellipse(150, 266, 50, 68, 0, 0, Math.PI * 2);
+      }),
+  },
+  rabbit: {
+    shapes: [
+      { k: "e", x: 150, y: 272, rx: 74, ry: 70 },
+      { k: "c", x: 150, y: 160, r: 52 },
+      ...both([
+        { k: "e", x: 124, y: 74, rx: 15, ry: 46, rot: -0.18 }, // หูยาว
+        { k: "e", x: 116, y: 338, rx: 28, ry: 13 },
+      ]),
+      { k: "c", x: 222, y: 304, r: 18 }, // หางปุย
+    ],
+    head: [150, 160, 52],
+    body: [150, 272, 72],
+    details: (p) =>
+      carve(p, (c) => {
+        c.ellipse(124, 78, 6, 30, -0.18, 0, Math.PI * 2);
+        c.moveTo(182, 78);
+        c.ellipse(176, 78, 6, 30, 0.18, 0, Math.PI * 2);
+      }),
+  },
+  reindeer: {
+    shapes: [
+      { k: "e", x: 150, y: 278, rx: 72, ry: 64 },
+      { k: "c", x: 150, y: 168, r: 50 },
+      { k: "e", x: 150, y: 202, rx: 28, ry: 19 }, // ปาก/จมูกยื่น
+      ...both([
+        { k: "e", x: 96, y: 150, rx: 22, ry: 10, rot: -0.4 }, // หู
+        { k: "l", pts: [[130, 126], [120, 88], [102, 62]], w: 10 }, // เขาหิมะ
+        { k: "l", pts: [[121, 92], [142, 68]], w: 9 },
+        { k: "e", x: 116, y: 340, rx: 26, ry: 12 },
+      ]),
+    ],
+    head: [150, 168, 50],
+    body: [150, 278, 66],
+    details: (p) =>
+      carve(p, (c) => {
+        c.ellipse(150, 202, 26, 17, 0, Math.PI * 0.1, Math.PI * 0.9);
+      }),
+  },
+  santa: {
+    shapes: [
+      { k: "e", x: 150, y: 262, rx: 100, ry: 84 }, // พุงพลุ้ย
+      { k: "c", x: 150, y: 130, r: 46 },
+      ...both([
+        { k: "e", x: 56, y: 232, rx: 18, ry: 34, rot: 0.3 },
+        { k: "e", x: 112, y: 342, rx: 30, ry: 13 },
+      ]),
+    ],
+    head: [150, 130, 46],
+    body: [150, 262, 84],
+    details: (p) =>
+      carve(p, (c) => {
+        // เข็มขัด + หัวเข็มขัด
+        c.moveTo(54, 252);
+        c.quadraticCurveTo(150, 288, 246, 252);
+        c.moveTo(56, 272);
+        c.quadraticCurveTo(150, 308, 244, 272);
+        c.rect(134, 268, 32, 24);
+        // สะดือ
+        c.moveTo(154, 236);
+        c.arc(150, 236, 4, 0, Math.PI * 2);
+      }),
+  },
+  lying: {
+    shapes: [
+      { k: "e", x: 172, y: 302, rx: 104, ry: 46 }, // ตัวนอนเหยียด
+      { k: "c", x: 66, y: 270, r: 42 },
+      { k: "l", pts: [[150, 272], [204, 252]], w: 22 }, // แขนพาดพุง
+      { k: "e", x: 270, y: 320, rx: 14, ry: 26, rot: -0.3 }, // เท้า
+      { k: "e", x: 252, y: 330, rx: 13, ry: 22, rot: -0.1 },
+    ],
+    head: [66, 270, 42],
+    body: [172, 302, 46],
+  },
+  heart: {
+    shapes: [
+      { k: "c", x: 112, y: 200, r: 52 },
+      { k: "c", x: 188, y: 200, r: 52 },
+      { k: "p", pts: [[66, 226], [234, 226], [150, 318]], round: 34 },
+      { k: "c", x: 150, y: 122, r: 42 },
+      ...both([{ k: "e", x: 126, y: 338, rx: 20, ry: 9 }]),
+    ],
+    head: [150, 122, 42],
+    body: [150, 236, 70],
+    details: (p) =>
+      carve(p, (c) => {
+        c.moveTo(150, 168);
+        c.lineTo(150, 186);
+      }),
+  },
+  desk: {
+    shapes: [
+      { k: "c", x: 150, y: 204, r: 58 },
+      { k: "c", x: 150, y: 112, r: 44 },
+      { k: "p", pts: [[34, 250], [266, 250], [266, 290], [34, 290]], round: 16 }, // โต๊ะหิมะ
+      ...both([
+        { k: "l", pts: [[104, 214], [88, 250]], w: 22 }, // แขนวางบนโต๊ะ
+        { k: "l", pts: [[54, 292], [54, 344]], w: 14 }, // ขาโต๊ะ
+      ]),
+    ],
+    head: [150, 112, 44],
+    body: [150, 204, 56],
+    details: (p) =>
+      carve(p, (c) => {
+        c.moveTo(40, 262);
+        c.lineTo(260, 262);
+        c.rect(190, 268, 54, 16);
+        c.moveTo(210, 276);
+        c.lineTo(224, 276);
+      }),
+  },
 };
+
+const PRESET_BUTTONS: { id: PresetId | "eared"; label: string; title?: string }[] = [
+  { id: "two", label: "⛄ 2 ก้อน" },
+  { id: "three", label: "☃️ 3 ก้อน" },
+  { id: "eared", label: "🐱 แมว/หมี", title: "กดซ้ำเพื่อสลับหูแมว/หูหมี" },
+  { id: "muscle", label: "💪 กล้ามโต" },
+  { id: "penguin", label: "🐧 เพนกวิน" },
+  { id: "rabbit", label: "🐰 กระต่าย" },
+  { id: "reindeer", label: "🦌 เรนเดียร์" },
+  { id: "santa", label: "🎅 พุงพลุ้ย" },
+  { id: "lying", label: "😴 นอนเล่น" },
+  { id: "heart", label: "💗 หัวใจ" },
+  { id: "desk", label: "💻 นั่งทำงาน" },
+];
+
+/* ================================================================== */
+/* สติกเกอร์รูปภาพ (อัปโหลดเอง)                                          */
+/* ================================================================== */
+
+type PhotoFrame = "circle" | "polaroid" | "none";
+const PHOTO_FRAMES: { id: PhotoFrame; label: string }[] = [
+  { id: "circle", label: "⚪ วงกลม" },
+  { id: "polaroid", label: "🖼️ โพลารอยด์" },
+  { id: "none", label: "▭ ไม่มีกรอบ" },
+];
+/** สติกเกอร์รูปที่อัปในเซสชันนี้ (อยู่นอก state เพื่อให้ export/โหลดรูปหาเจอ) */
+const PHOTO_MAP: Record<string, StickerDef> = {};
+let photoSeq = 1;
+const defOf = (type: string): StickerDef | undefined => STICKER_MAP[type] ?? PHOTO_MAP[type];
+
+async function makePhotoSticker(file: File, frame: PhotoFrame): Promise<StickerDef> {
+  if (!file.type.startsWith("image/")) throw new Error("ไฟล์นี้ไม่ใช่รูปภาพ");
+  if (file.size > 15 * 1024 * 1024) throw new Error("รูปใหญ่เกิน 15MB");
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise<HTMLImageElement>((res, rej) => {
+      const i = new Image();
+      i.onload = () => res(i);
+      i.onerror = () => rej(new Error("เปิดรูปนี้ไม่ได้ (ลองเป็น JPG/PNG)"));
+      i.src = url;
+    });
+    const iw = img.naturalWidth, ih = img.naturalHeight;
+    const c = document.createElement("canvas");
+    const ctx = c.getContext("2d")!;
+    /** วาดแบบ cover ลงกรอบ (ตัดตรงกลาง) */
+    const cover = (x: number, y: number, w: number, h: number) => {
+      const s = Math.max(w / iw, h / ih);
+      const sw = w / s, sh = h / s;
+      ctx.drawImage(img, (iw - sw) / 2, (ih - sh) / 2, sw, sh, x, y, w, h);
+    };
+    if (frame === "circle") {
+      c.width = c.height = 220;
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(110, 110, 98, 0, Math.PI * 2);
+      ctx.clip();
+      cover(12, 12, 196, 196);
+      ctx.restore();
+      ctx.lineWidth = 10;
+      ctx.strokeStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.arc(110, 110, 100, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#cfdcef";
+      ctx.beginPath();
+      ctx.arc(110, 110, 106, 0, Math.PI * 2);
+      ctx.stroke();
+    } else if (frame === "polaroid") {
+      c.width = 200;
+      c.height = 236;
+      ctx.fillStyle = "#ffffff";
+      ctx.beginPath();
+      ctx.roundRect(4, 4, 192, 228, 8);
+      ctx.fill();
+      ctx.strokeStyle = "#dbe4f2";
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      cover(16, 16, 168, 168);
+      // ตัวอักษรใต้รูป
+      ctx.fillStyle = "#c8243a";
+      ctx.font = "bold 18px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("♥ Merry Xmas ♥", 100, 214);
+    } else {
+      const s = Math.min(1, 240 / Math.max(iw, ih));
+      c.width = Math.max(1, Math.round(iw * s));
+      c.height = Math.max(1, Math.round(ih * s));
+      ctx.beginPath();
+      ctx.roundRect(0, 0, c.width, c.height, 14);
+      ctx.clip();
+      ctx.drawImage(img, 0, 0, c.width, c.height);
+    }
+    // ขนาดเริ่มต้นบนกระดาน 300x360 ราว 90px (ย่อขยายเองได้)
+    const w = 90;
+    const def: StickerDef = {
+      id: `photo_${photoSeq++}`,
+      label: "รูปของฉัน",
+      w,
+      h: Math.round((w * c.height) / c.width),
+      svg: "",
+      src: c.toDataURL("image/png"),
+    };
+    PHOTO_MAP[def.id] = def;
+    return def;
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** ปากกาสลักร่องลงเนื้อหิมะ (ใช้ใน details ของโครง) */
+function carve(p: CanvasRenderingContext2D, draw: (p: CanvasRenderingContext2D) => void) {
+  p.save();
+  p.strokeStyle = "#a9c4ea";
+  p.lineWidth = 2.5;
+  p.lineCap = "round";
+  p.lineJoin = "round";
+  p.beginPath();
+  draw(p);
+  p.stroke();
+  p.restore();
+}
 
 function drawShapes(ctx: CanvasRenderingContext2D, shapes: Shape[]) {
   ctx.save();
@@ -350,7 +614,19 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   const [stickers, setStickers] = useState<Placed[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [undoCount, setUndoCount] = useState(0);
-  const [hover, setHover] = useState<{ x: number; y: number } | null>(null);
+  /** วงแปรงตามเมาส์ — ขยับผ่าน DOM ตรงๆ (setState ทุก pointermove ทำให้ทั้งสตูดิโอ re-render) */
+  const cursorRef = useRef<HTMLDivElement>(null);
+  const setHover = (p: { x: number; y: number } | null) => {
+    const el = cursorRef.current;
+    if (!el) return;
+    if (!p) {
+      el.style.display = "none";
+      return;
+    }
+    el.style.display = "block";
+    el.style.left = `${p.x}px`;
+    el.style.top = `${p.y}px`;
+  };
 
   const [snowmanName, setSnowmanName] = useState(editing?.snowman_name ?? "");
   const [wish, setWish] = useState(editing?.wish_message ?? "");
@@ -359,26 +635,32 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   const [dept, setDept] = useState(identity.dept);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [trayCat, setTrayCat] = useState<StickerCat | "photo">("hat");
+  const [photos, setPhotos] = useState<StickerDef[]>([]);
+  const [photoFrame, setPhotoFrame] = useState<PhotoFrame>("circle");
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const ctxOf = (c: HTMLCanvasElement | null) => c?.getContext("2d", { willReadFrequently: true }) ?? null;
   const mask = () => {
     if (!maskRef.current) maskRef.current = makeCanvas();
     return maskRef.current;
   };
-  const maskCtx = () => ctxOf(mask())!;
+  // mask/crease ถูกวาดซ้ำทุกเฟรมตอนลากแปรง → ใช้ context ปกติ (GPU) อ่านพิกเซลแค่ตอนกด undo/บันทึก
+  const maskCtx = () => mask().getContext("2d")!;
   const crease = () => {
     if (!creaseRef.current) creaseRef.current = makeCanvas();
     return creaseRef.current;
   };
-  const creaseCtx = () => ctxOf(crease())!;
+  const creaseCtx = () => crease().getContext("2d")!;
 
   /** วาดเลเยอร์หิมะใหม่ (รวบเป็นครั้งเดียวต่อเฟรม) */
   const redrawSnow = useCallback(() => {
     cancelAnimationFrame(rafRef.current);
     rafRef.current = requestAnimationFrame(() => {
-      const out = ctxOf(snowRef.current);
+      const out = snowRef.current?.getContext("2d");
       if (!out) return;
-      if (!tmpRef.current) tmpRef.current = [makeCanvas(), makeCanvas()];
+      if (!tmpRef.current) tmpRef.current = [makeCanvas(FX), makeCanvas(FX)];
       if (!maskRef.current) maskRef.current = makeCanvas();
       if (!creaseRef.current) creaseRef.current = makeCanvas();
       renderSnow(out, maskRef.current, creaseRef.current, tmpRef.current);
@@ -633,7 +915,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     pushUndo();
     clearAll(false);
     const pick = <T,>(a: T[]) => a[Math.floor(Math.random() * a.length)];
-    const id = pick<PresetId>(["two", "three", "two", "three", "bear", "cat", "muscle"]);
+    const id = pick<PresetId>(["two", "three", "two", "three", "bear", "cat", "muscle", "penguin", "rabbit", "reindeer", "santa", "lying", "heart", "desk"]);
     placePreset(id, false);
     const [hx, hy, hr] = PRESETS[id].head;
     const body = PRESETS[id].body;
@@ -648,7 +930,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
         p.arc(hx + i * hr * 0.17, hy + hr * 0.42 - Math.abs(i) * hr * 0.05, hr * 0.06, 0, Math.PI * 2);
         p.fill();
       }
-      if (id !== "muscle")
+      if (id !== "muscle" && id !== "desk" && id !== "penguin")
         for (let i = 0; i < 3; i++) {
           p.beginPath();
           p.arc(body[0], body[1] - body[2] * 0.45 + i * body[2] * 0.38, body[2] * 0.08, 0, Math.PI * 2);
@@ -656,7 +938,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
         }
     }
 
-    const eared = id === "bear" || id === "cat";
+    const eared = id === "bear" || id === "cat" || id === "rabbit" || id === "reindeer";
     const hat = eared ? pick(["helmet", "santa_hat"]) : pick(["santa_hat", "beanie", "antlers", "helmet"]);
     if (!eared || Math.random() < 0.4) {
       const hatScale = (hr * (hat === "antlers" ? 2.6 : 2.0)) / STICKER_MAP[hat].w;
@@ -667,7 +949,9 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     addSticker(eyes, hx, hy - hr * 0.12, (hr * 1.45) / STICKER_MAP[eyes].w, wiggle() * 0.3, false);
     addSticker("carrot_nose", hx + hr * 0.38, hy + hr * 0.14, (hr * 1.1) / 58, wiggle() * 0.4, false);
     addSticker("scarf", hx, hy + hr * 1.02, (hr * 2.3) / 120, wiggle() * 0.3, false);
-    const extras = ["coffee_mug", "gift_box", "keyboard", "necktie", "ice_shield"]
+    if (id === "desk") addSticker(pick(["laptop", "keyboard"]), 150, 236, 0.85, 0, false);
+    if (Math.random() < 0.5) addSticker(pick(["cheeks", "eyebrows"]), hx, hy + (Math.random() < 0.5 ? hr * 0.2 : -hr * 0.42), (hr * 1.5) / 90, 0, false);
+    const extras = ["coffee_mug", "gift_box", "keyboard", "necktie", "ice_shield", "bell", "star", "lunchbox", "name_badge"]
       .sort(() => Math.random() - 0.5)
       .slice(0, id === "muscle" ? 1 : 1 + Math.floor(Math.random() * 2));
     extras.forEach((ex, i) => {
@@ -680,11 +964,11 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   };
 
   // ---------- บันทึก ----------
-  const hasShield = stickers.some((s) => STICKER_MAP[s.type]?.shield);
+  const hasShield = stickers.some((s) => defOf(s.type)?.shield);
 
   const exportBlob = async (): Promise<Blob> => {
     // วาดเลเยอร์หิมะสดๆ อีกรอบ ให้แน่ใจว่าไม่ค้างเฟรม
-    if (!tmpRef.current) tmpRef.current = [makeCanvas(), makeCanvas()];
+    if (!tmpRef.current) tmpRef.current = [makeCanvas(FX), makeCanvas(FX)];
     const snow = makeCanvas();
     renderSnow(snow.getContext("2d")!, mask(), crease(), tmpRef.current);
 
@@ -694,7 +978,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     ctx.drawImage(snow, 0, 0);
     ctx.drawImage(paintRef.current!, 0, 0);
     for (const p of stickers) {
-      const def = STICKER_MAP[p.type];
+      const def = defOf(p.type);
+      if (!def) continue;
       const img = await loadStickerImg(def);
       ctx.save();
       ctx.translate(p.x, p.y);
@@ -784,7 +1069,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   };
 
   const sel = stickers.find((s) => s.uid === selected) ?? null;
-  const selDef = sel ? STICKER_MAP[sel.type] : null;
+  const selDef = sel ? (defOf(sel.type) ?? null) : null;
 
   const toolBtn = (t: Tool, icon: React.ReactNode, label: string) => (
     <button
@@ -803,7 +1088,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
 
   return (
     <motion.div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b1430]/70 p-2 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b1430]/80 p-2 sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -862,13 +1147,17 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
 
             <div>
               <p className="mb-1.5 text-xs font-medium text-slate-600">วางโครงหิมะสำเร็จรูป</p>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button className="btn-soft" onClick={() => placePreset("two")}>⛄ 2 ก้อน</button>
-                <button className="btn-soft" onClick={() => placePreset("three")}>☃️ 3 ก้อน</button>
-                <button className="btn-soft" onClick={placeEared} title="กดซ้ำเพื่อสลับหูแมว/หูหมี">
-                  🐱 แมว/หมีมีหู
-                </button>
-                <button className="btn-soft" onClick={() => placePreset("muscle")}>💪 กล้ามโต</button>
+              <div className="grid grid-cols-3 gap-1.5">
+                {PRESET_BUTTONS.map((b) => (
+                  <button
+                    key={b.id}
+                    className="btn-soft justify-center px-1 py-1.5 text-xs"
+                    title={b.title}
+                    onClick={() => (b.id === "eared" ? placeEared() : placePreset(b.id))}
+                  >
+                    {b.label}
+                  </button>
+                ))}
               </div>
             </div>
             <div className="grid grid-cols-2 gap-1.5">
@@ -932,7 +1221,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                 <canvas ref={snowRef} width={W} height={H} className="absolute inset-0" />
                 <canvas ref={paintRef} width={W} height={H} className="absolute inset-0" />
                 {stickers.map((p) => {
-                  const def = STICKER_MAP[p.type];
+                  const def = defOf(p.type);
+                  if (!def) return null;
                   return (
                     <div
                       key={p.uid}
@@ -955,12 +1245,12 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                 })}
 
                 {/* วงแปรงตามเมาส์ */}
-                {hover && tool !== "sticker" && (
+                {tool !== "sticker" && (
                   <div
+                    ref={cursorRef}
                     className="pointer-events-none absolute rounded-full"
                     style={{
-                      left: hover.x,
-                      top: hover.y,
+                      display: "none",
                       width: (tool === "paint" ? paintSize : snowSize * 2),
                       height: (tool === "paint" ? paintSize : snowSize * 2),
                       transform: "translate(-50%,-50%)",
@@ -1058,8 +1348,68 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
           <div className="order-3 flex flex-col gap-3">
             <div>
               <p className="mb-1.5 text-sm font-medium text-slate-700">ถาดไอเทม (คลิกเพื่อวางกลางกระดาน)</p>
-              <div className="grid grid-cols-5 gap-1.5">
-                {STICKERS.map((s) => (
+              <div className="mb-1.5 flex flex-wrap gap-1">
+                {[...STICKER_CATS, { id: "photo" as const, label: "📷 รูปของฉัน" }].map((c) => (
+                  <button
+                    key={c.id}
+                    onClick={() => setTrayCat(c.id)}
+                    className={`rounded-full px-2.5 py-1 text-xs font-medium transition ${
+                      trayCat === c.id ? "bg-[var(--ink)] text-white" : "bg-white/70 text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {c.label}
+                  </button>
+                ))}
+              </div>
+              {trayCat === "photo" && (
+                <div className="mb-1.5 flex flex-col gap-1.5 rounded-xl bg-white/60 p-2">
+                  <div className="flex flex-wrap gap-1">
+                    {PHOTO_FRAMES.map((f) => (
+                      <button
+                        key={f.id}
+                        onClick={() => setPhotoFrame(f.id)}
+                        className={`rounded-lg px-2 py-1 text-xs transition ${
+                          photoFrame === f.id ? "bg-[var(--berry)] text-white" : "bg-white text-slate-600 hover:bg-slate-50"
+                        }`}
+                      >
+                        {f.label}
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    ref={photoInput}
+                    type="file"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      setPhotoBusy(true);
+                      setError(null);
+                      try {
+                        const def = await makePhotoSticker(file, photoFrame);
+                        setPhotos((list) => [...list, def]);
+                        const uid = addSticker(def.id, W / 2, H / 2);
+                        setToolState("sticker");
+                        setSelected(uid);
+                      } catch (err) {
+                        setError(err instanceof Error ? err.message : "อัปรูปไม่สำเร็จ");
+                      } finally {
+                        setPhotoBusy(false);
+                      }
+                    }}
+                  />
+                  <button className="btn-soft justify-center py-2 text-sm" disabled={photoBusy} onClick={() => photoInput.current?.click()}>
+                    {photoBusy ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />} อัปรูปมาแปะ
+                  </button>
+                  <p className="text-[11px] leading-snug text-slate-500">
+                    รูปจะถูกรวมเป็นภาพเดียวกับตุ๊กตาตอนบันทึก ทุกคนในบริษัทจะเห็น ใช้รูปที่สุภาพนะ
+                  </p>
+                </div>
+              )}
+              <div className="grid max-h-56 grid-cols-5 gap-1.5 overflow-y-auto pr-0.5">
+                {(trayCat === "photo" ? photos : STICKERS.filter((s) => s.cat === trayCat)).map((s) => (
                   <button
                     key={s.id}
                     title={s.label + (s.shield ? " (ได้โล่)" : "")}

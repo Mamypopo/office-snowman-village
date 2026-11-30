@@ -1,10 +1,15 @@
 "use client";
 
 import type { PublicSnowman } from "@/lib/types";
+import DamagedSnowman, { damageState } from "./DamagedSnowman";
+
+export { damageState };
 
 export interface HitFx {
   key: number;
   text: string;
+  /** โดนโจมตีจริง (เศษหิมะกระเด็น) */
+  impact?: boolean;
 }
 
 interface Props {
@@ -17,18 +22,10 @@ interface Props {
   showLabel?: boolean;
 }
 
-export function damageState(s: Pick<PublicSnowman, "hp" | "max_hp" | "status">) {
-  if (s.status === "MELTED" || s.hp <= 0) return "melted" as const;
-  return s.hp / s.max_hp <= 0.5 ? ("hurt" as const) : ("ok" as const);
-}
-
 export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dome, showLabel = true }: Props) {
   const height = width * 1.2;
   const state = damageState(s);
   const hpPct = Math.max(0, Math.min(100, (s.hp / s.max_hp) * 100));
-
-  const imgTransform =
-    state === "melted" ? "scaleY(0.15)" : state === "hurt" ? "skewX(-9deg) scaleY(0.86) scaleX(1.04)" : undefined;
 
   return (
     <button
@@ -39,12 +36,9 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
       style={{ width, height }}
       aria-label={`${s.snowman_name} ของ ${s.owner_name}`}
     >
-      {/* เงาที่พื้น / แอ่งน้ำละลาย */}
+      {/* เงาที่พื้น (ซากตุ๊กตามีแอ่งน้ำของตัวเองใน DamagedSnowman) */}
       {state === "melted" ? (
-        <>
-          <div className="snow-shadow absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.14, width: width * 1.5, height: width * 0.42 }} />
-          <div className="puddle absolute left-1/2" style={{ bottom: -width * 0.06, width: width * 1.25, height: width * 0.3 }} />
-        </>
+        <div className="snow-shadow absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.12, width: width * 1.4, height: width * 0.36 }} />
       ) : (
         <div className="snow-shadow absolute left-1/2 -translate-x-1/2" style={{ bottom: -width * 0.07, width: width * 1.05, height: width * 0.26 }} />
       )}
@@ -54,14 +48,11 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
         className={`absolute inset-0 ${state === "ok" ? "wobble" : ""} ${hit ? "hit-shake" : ""}`}
         style={{ transformOrigin: "50% 100%" }}
       >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={s.image_url}
-          alt=""
-          draggable={false}
-          loading="lazy"
-          className="h-full w-full object-contain transition-transform duration-700 group-hover:-translate-y-1"
-          style={{ transform: imgTransform, transformOrigin: "50% 100%", filter: state === "melted" ? "saturate(.6)" : undefined }}
+        <DamagedSnowman
+          s={s}
+          lazy
+          impactKey={hit?.impact ? hit.key : undefined}
+          artClassName="transition-transform duration-700 group-hover:-translate-y-1"
         />
         {state === "hurt" && (
           <>
