@@ -1084,7 +1084,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     </button>
   );
 
-  const handle = "absolute flex h-7 w-7 items-center justify-center rounded-full border-2 border-white shadow-md";
+  const handle = "absolute flex h-7 w-7 touch-none items-center justify-center rounded-full border-2 border-white shadow-md";
 
   return (
     <motion.div
@@ -1322,7 +1322,11 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
             </div>
             <p className="text-center text-xs text-slate-600">
               {tool === "sticker"
-                ? "ลากไอเทมเพื่อย้าย · ปุ่มฟ้า = หมุน · ปุ่มแดง = ย่อขยาย · ✕ = ลบ"
+                ? stickers.length === 0
+                  ? "👉 กดเลือกไอเทมจากถาดไอเทม แล้วมันจะมาอยู่กลางกระดาน"
+                  : sel
+                    ? "ลากไอเทมเพื่อย้าย · ปุ่มฟ้า = หมุน · ปุ่มแดง = ย่อขยาย · ✕ = ลบ"
+                    : "แตะ/คลิกไอเทมบนกระดานเพื่อเลือก แล้วลากย้ายได้เลย"
                 : tool === "snow"
                   ? "ลากเพื่อพอกหิมะ เส้นที่ทับกันจะหลอมเป็นก้อนเดียว"
                   : "ลากนิ้ว/เมาส์บนกระดาน"}
