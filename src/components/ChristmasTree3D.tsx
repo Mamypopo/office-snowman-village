@@ -1,34 +1,43 @@
 "use client";
 
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { treeLevel } from "./ChristmasTree";
 import { CLAY, glowTexture, SoftShadow } from "./three/soft";
+import { firTierGeometry } from "./three/fir";
 
 const LIGHT_COLORS = ["#ff8a95", "#ffd77a", "#8fd0ff", "#8fe3b0", "#ffaee0"];
-const SNOW = "#fdfcff";
 
-/** พุ่มใบกลมมนซ้อนชั้น (สไตล์ดินปั้น): [ความสูงกึ่งกลาง, รัศมี] ทุกพุ่มบีบแนวตั้งเหลือ PUFF_Y */
-const PUFFS: [number, number][] = [
-  [1.25, 2.05],
-  [2.45, 1.72],
-  [3.55, 1.38],
-  [4.55, 1.02],
-  [5.4, 0.66],
+/**
+ * ชั้นใบทรงกรวยซ้อนกัน (แบบต้นสนจริง) : [ขอบล่าง y, ยอด y, รัศมีฐาน]
+ * ขอบล่างแต่ละชั้นทำเป็นกิ่งหยักห้อยลง ปลายกิ่งมีหิมะเกาะ
+ */
+const TIERS: [number, number, number][] = [
+  [0.45, 3.0, 2.5],
+  [1.45, 3.95, 2.05],
+  [2.4, 4.8, 1.62],
+  [3.3, 5.6, 1.2],
+  [4.15, 6.25, 0.8],
 ];
-const PUFF_Y = 0.68;
 
-/** จุดบนผิวพุ่มที่ความสูง y (ใช้วางลูกบอล/ไฟ) เลือกพุ่มที่ป่องที่สุดตรงความสูงนั้น */
-function onCone(y: number, angle: number, inset = 0.06) {
+/** รัศมีลำต้นที่ความสูง y (ใช้ชั้นที่ป่องที่สุดตรงนั้น) */
+function radiusAt(y: number) {
   let best = 0;
-  for (const [cy, r] of PUFFS) {
-    const dy = (y - cy) / (r * PUFF_Y);
-    if (Math.abs(dy) < 1) best = Math.max(best, r * Math.sqrt(1 - dy * dy));
+  for (const [y0, y1, r] of TIERS) {
+    if (y < y0 || y > y1) continue;
+    const t = (y - y0) / (y1 - y0);
+    best = Math.max(best, r * (1 - t) * (1 - 0.1 * Math.sin(Math.PI * t)));
   }
-  if (best < 0.25) return null;
-  const rad = best + inset;
+  return best;
+}
+
+/** จุดบนผิวต้นที่ความสูง y (ใช้วางลูกบอล/ไฟ/สายรุ้ง) */
+function onCone(y: number, angle: number, inset = 0.06) {
+  const r = radiusAt(y);
+  if (r < 0.2) return null;
+  const rad = r + inset;
   return new THREE.Vector3(Math.cos(angle) * rad, y, Math.sin(angle) * rad);
 }
 
@@ -54,7 +63,7 @@ function Star({ lit, night }: { lit: boolean; night: boolean }) {
     ref.current.scale.setScalar(k);
   });
   return (
-    <group ref={ref} position={[0, 6.35, 0]}>
+    <group ref={ref} position={[0, 6.55, 0]}>
       <mesh geometry={geo} castShadow>
         <meshStandardMaterial
           color={lit ? "#ffd447" : "#c9cdd6"}
@@ -82,7 +91,7 @@ function Lights({ night }: { night: boolean }) {
     const n = 64;
     for (let i = 0; i < n; i++) {
       const t = i / n;
-      const y = 0.75 + t * 4.95;
+      const y = 0.7 + t * 5.3;
       const p = onCone(y, t * turns * Math.PI * 2, 0.1);
       if (p) out.push({ p, color: LIGHT_COLORS[i % LIGHT_COLORS.length], phase: i * 0.7 });
     }
@@ -271,7 +280,7 @@ function Tree({ count, night }: { count: number; night: boolean }) {
     const cols = ["#ec6a7a", "#f3c96a", "#7cc4f0", "#ec6a7a", "#d9dcff"];
     const out: { p: THREE.Vector3; c: string; r: number }[] = [];
     for (let i = 0; i < 24; i++) {
-      const y = 0.7 + ((i * 0.618) % 1) * 4.8;
+      const y = 0.75 + ((i * 0.618) % 1) * 5.0;
       const p = onCone(y, i * 2.39996, 0.1);
       if (p) out.push({ p, c: cols[i % cols.length], r: 0.15 + (i % 3) * 0.03 });
     }
@@ -282,14 +291,14 @@ function Tree({ count, night }: { count: number; night: boolean }) {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= 200; i++) {
       const t = i / 200;
-      const p = onCone(0.5 + t * 5.0, -t * 3 * Math.PI * 2 + 1, 0.04);
+      const p = onCone(0.6 + t * 5.2, -t * 3 * Math.PI * 2 + 1, 0.05);
       if (p) pts.push(p);
     }
     return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 260, 0.075, 10, false);
   }, []);
 
-  const green = night ? "#6aa995" : "#7fbf9c";
-  const greenDeep = night ? "#5f9c88" : "#6eae8c";
+  const tiers = useMemo(() => TIERS.map(([y0, y1, r], i) => firTierGeometry(y0, y1, r, i, night, i === TIERS.length - 1)), [night]);
+  useEffect(() => () => tiers.forEach((g) => g.dispose()), [tiers]);
   return (
     <>
       <SoftShadow position={[0.2, 0, 0.2]} size={[6.2, 5.2]} opacity={night ? 0.55 : 0.45} />
@@ -301,19 +310,10 @@ function Tree({ count, night }: { count: number; night: boolean }) {
           <capsuleGeometry args={[0.32, 0.4, 6, 14]} />
           <meshStandardMaterial color="#b08463" {...CLAY} />
         </mesh>
-        {PUFFS.map(([y, r], i) => (
-          <group key={i}>
-            {/* พุ่มใบกลมมน */}
-            <mesh position={[0, y, 0]} scale={[1, PUFF_Y, 1]} castShadow receiveShadow>
-              <sphereGeometry args={[r, 40, 28]} />
-              <meshStandardMaterial color={i % 2 ? greenDeep : green} {...CLAY} />
-            </mesh>
-            {/* หิมะโปะบนพุ่ม */}
-            <mesh position={[0, y + r * 0.3, 0]} scale={[1, 0.4, 1]} castShadow>
-              <sphereGeometry args={[r * 0.8, 40, 20]} />
-              <meshStandardMaterial color={night ? "#e2ebfb" : SNOW} emissive={night ? "#7486c0" : "#dfe8f8"} emissiveIntensity={night ? 0.55 : 0.12} {...CLAY} />
-            </mesh>
-          </group>
+        {tiers.map((g, i) => (
+          <mesh key={i} geometry={g} castShadow receiveShadow>
+            <meshStandardMaterial vertexColors {...CLAY} roughness={0.85} />
+          </mesh>
         ))}
         <mesh geometry={garland} castShadow>
           <meshStandardMaterial color="#f3cf7a" {...CLAY} roughness={0.75} />

@@ -409,6 +409,9 @@ export function Grandstand({
         <meshStandardMaterial map={bannerTex} transparent {...CLAY} emissive="#ffffff" emissiveMap={bannerTex} emissiveIntensity={night ? 0.35 : 0} />
       </mesh>
 
+      {/* ลานบาสหน้าอัฒจันทร์ */}
+      <Court width={Math.min(width, 9.5)} night={night} colors={colors} />
+
       {/* เสาไฟสนามมุมหลัง (เปิดตอนกลางคืน) */}
       {[-1, 1].map((sd) => (
         <group key={sd} position={[sd * (width / 2 + 0.6), 0, -depth - 0.4]}>
@@ -432,10 +435,159 @@ export function Grandstand({
 }
 
 /* ------------------------------------------------------------------ */
+/* ลานบาส (กวาดหิมะออกแล้ว) วางหน้าอัฒจันทร์                               */
+/* ------------------------------------------------------------------ */
+
+function Court({ width, night, colors }: { width: number; night: boolean; colors: [string, string] }) {
+  const L = width; // ยาวตามแนวอัฒจันทร์ (แกน x)
+  const D = 6.4; // กว้าง (แกน z)
+  const Z = 1.0 + D / 2; // กึ่งกลางลาน ห่างจากขอบหน้าอัฒจันทร์
+  const snow = snowMat(night);
+
+  const tex = useTextTex(
+    1024,
+    Math.round((1024 * D) / L),
+    (g, fam) => {
+      const w = g.canvas.width;
+      const h = g.canvas.height;
+      g.fillStyle = colors[0];
+      g.fillRect(0, 0, w, h);
+      // โซนสามวินาที + วงกลาง สีทีมที่สอง
+      g.fillStyle = colors[1];
+      const keyW = w * 0.17;
+      const keyH = h * 0.36;
+      g.fillRect(0, (h - keyH) / 2, keyW, keyH);
+      g.fillRect(w - keyW, (h - keyH) / 2, keyW, keyH);
+      g.beginPath();
+      g.arc(w / 2, h / 2, h * 0.16, 0, Math.PI * 2);
+      g.fill();
+      // เส้นสนาม
+      g.strokeStyle = "#ffffff";
+      g.lineWidth = 9;
+      const m = 14;
+      g.strokeRect(m, m, w - m * 2, h - m * 2);
+      g.beginPath();
+      g.moveTo(w / 2, m);
+      g.lineTo(w / 2, h - m);
+      g.stroke();
+      g.beginPath();
+      g.arc(w / 2, h / 2, h * 0.16, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeRect(m, (h - keyH) / 2, keyW - m, keyH);
+      g.strokeRect(w - keyW, (h - keyH) / 2, keyW - m, keyH);
+      for (const [cx, dir] of [
+        [m, 1],
+        [w - m, -1],
+      ] as const) {
+        g.beginPath();
+        g.arc(cx, h / 2, h * 0.42, dir > 0 ? -Math.PI / 2 : Math.PI / 2, dir > 0 ? Math.PI / 2 : (Math.PI * 3) / 2);
+        g.stroke();
+      }
+      // โลโก้กลางสนาม
+      g.fillStyle = "rgba(255,255,255,0.95)";
+      g.font = `800 ${Math.round(h * 0.1)}px ${fam}, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("SEMed", w / 2, h / 2);
+    },
+    "court" + colors.join() + L,
+  );
+
+  return (
+    <group position={[0, 0, Z]}>
+      {/* พื้นลาน + ขอบหิมะที่กวาดกองไว้รอบๆ */}
+      <RoundedBox args={[L + 0.5, 0.12, D + 0.5]} radius={0.05} smoothness={2} position={[0, 0.06, 0]} receiveShadow>
+        <meshStandardMaterial color="#e9e4dc" {...CLAY} />
+      </RoundedBox>
+      <mesh position={[0, 0.125, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+        <planeGeometry args={[L, D]} />
+        <meshStandardMaterial map={tex} {...CLAY} roughness={0.8} />
+      </mesh>
+      {(
+        [
+          [0, D / 2 + 0.45, L + 1.2, 0.9],
+          [-L / 2 - 0.45, 0, 0.9, D * 0.8],
+          [L / 2 + 0.45, 0, 0.9, D * 0.8],
+        ] as const
+      ).map(([x, z, sx, sz], i) => (
+        <mesh key={i} position={[x, 0.05, z]} scale={[sx / 2, 0.22, sz / 2]}>
+          <sphereGeometry args={[1, 24, 12]} />
+          <meshStandardMaterial {...snow} />
+        </mesh>
+      ))}
+
+      {/* แป้นบาส 2 ฝั่ง หันเข้าหากัน */}
+      {[-1, 1].map((sd) => (
+        <group key={sd} position={[sd * (L / 2 + 0.25), 0, 0]} rotation={[0, sd > 0 ? -Math.PI / 2 : Math.PI / 2, 0]}>
+          <mesh position={[0, 1.45, 0]} castShadow>
+            <cylinderGeometry args={[0.08, 0.1, 2.9, 12]} />
+            <meshStandardMaterial color="#5b6170" {...CLAY} />
+          </mesh>
+          <mesh position={[0, 2.8, 0.25]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.05, 0.05, 0.5, 8]} />
+            <meshStandardMaterial color="#5b6170" {...CLAY} />
+          </mesh>
+          <RoundedBox args={[1.5, 1.0, 0.08]} radius={0.04} smoothness={2} position={[0, 2.95, 0.52]} castShadow>
+            <meshStandardMaterial color="#fbfbf8" {...CLAY} />
+          </RoundedBox>
+          <RoundedBox args={[0.55, 0.42, 0.02]} radius={0.01} smoothness={1} position={[0, 2.8, 0.57]}>
+            <meshStandardMaterial color="#e04a5c" {...CLAY} />
+          </RoundedBox>
+          <RoundedBox args={[0.47, 0.34, 0.03]} radius={0.01} smoothness={1} position={[0, 2.8, 0.575]}>
+            <meshStandardMaterial color="#fbfbf8" {...CLAY} />
+          </RoundedBox>
+          {/* หิมะบนแป้น */}
+          <RoundedBox args={[1.55, 0.12, 0.2]} radius={0.06} smoothness={2} position={[0, 3.48, 0.52]}>
+            <meshStandardMaterial {...snow} />
+          </RoundedBox>
+          {/* ห่วง + ตาข่าย */}
+          <mesh position={[0, 2.55, 0.82]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[0.22, 0.025, 8, 24]} />
+            <meshStandardMaterial color="#f07a2a" {...CLAY} roughness={0.6} />
+          </mesh>
+          <mesh position={[0, 2.38, 0.82]}>
+            <cylinderGeometry args={[0.21, 0.14, 0.32, 14, 1, true]} />
+            <meshStandardMaterial color="#ffffff" wireframe {...CLAY} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* ลูกบาสวางอยู่ข้างสนาม */}
+      <mesh position={[L / 2 - 1.2, 0.27, D / 2 - 0.4]} castShadow>
+        <sphereGeometry args={[0.15, 20, 14]} />
+        <meshStandardMaterial color="#e8762c" {...CLAY} roughness={0.75} />
+      </mesh>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
 /* หมาดำเดินเล่น                                                         */
 /* ------------------------------------------------------------------ */
 
 const PRINTS = 48;
+
+/** ฟองคำพูดการ์ตูน พอดีกับขนาด canvas */
+function drawBubble(g: CanvasRenderingContext2D, fam: string, text: string, px: number) {
+  const w = g.canvas.width;
+  g.fillStyle = "#ffffff";
+  g.strokeStyle = "#2b2a35";
+  g.lineWidth = 8;
+  g.beginPath();
+  g.roundRect(10, 10, w - 20, 110, 50);
+  g.moveTo(70, 116);
+  g.lineTo(52, 150);
+  g.lineTo(104, 118);
+  g.fill();
+  g.stroke();
+  g.fillStyle = "#ffffff";
+  g.fillRect(64, 108, 44, 10);
+  g.fillStyle = "#2b2a35";
+  g.font = `800 ${px}px ${fam}, sans-serif`;
+  g.textAlign = "center";
+  g.textBaseline = "middle";
+  g.fillText(text, w / 2, 68);
+}
 const DOG_SPEED = 1.5;
 
 export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }) {
@@ -454,6 +606,7 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     u: 0,
     walk: 0,
     mode: "walk" as "walk" | "sniff" | "bark",
+    ask: false,
     until: 6,
     lastPrint: 0,
     printIdx: 0,
@@ -464,30 +617,10 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     rand: rng(1234),
   });
 
-  const barkTex = useTextTex(
-    256,
-    160,
-    (g, fam) => {
-      g.fillStyle = "#ffffff";
-      g.strokeStyle = "#2b2a35";
-      g.lineWidth = 8;
-      g.beginPath();
-      g.roundRect(10, 10, 236, 110, 50);
-      g.moveTo(70, 116);
-      g.lineTo(52, 150);
-      g.lineTo(104, 118);
-      g.fill();
-      g.stroke();
-      g.fillStyle = "#ffffff";
-      g.fillRect(64, 108, 44, 10);
-      g.fillStyle = "#2b2a35";
-      g.font = `800 64px ${fam}, sans-serif`;
-      g.textAlign = "center";
-      g.textBaseline = "middle";
-      g.fillText("โฮ่ง!", 128, 68);
-    },
-    "bark",
-  );
+  // คำพูดของน้องเนส: เห่าสั้นๆ หรือขอไก่
+  const barkTex = useTextTex(256, 160, (g, fam) => drawBubble(g, fam, "โฮ่ง!", 64), "bark");
+  const askTex = useTextTex(640, 160, (g, fam) => drawBubble(g, fam, "มีไก่ให้เนสไหม", 56), "ask-chicken");
+  const bubbleMat = useRef<THREE.SpriteMaterial>(null);
 
   const tmp = useMemo(() => ({ o: new THREE.Object3D(), p: new THREE.Vector3(), tan: new THREE.Vector3() }), []);
 
@@ -501,8 +634,14 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     // สลับโหมด: เดิน ↔ หยุดดมพื้น / หยุดเห่า
     if (t > s.until) {
       if (s.mode === "walk") {
-        s.mode = s.rand() < 0.55 ? "sniff" : "bark";
-        s.until = t + (s.mode === "bark" ? 2.2 : 2.6);
+        s.mode = s.rand() < 0.4 ? "sniff" : "bark";
+        s.ask = s.mode === "bark" && s.rand() < 0.5;
+        s.until = t + (s.mode === "bark" ? (s.ask ? 3.4 : 2.2) : 2.6);
+        const m = bubbleMat.current;
+        if (m && s.mode === "bark") {
+          m.map = s.ask ? askTex : barkTex;
+          m.needsUpdate = true;
+        }
       } else {
         s.mode = "walk";
         s.until = t + 7 + s.rand() * 8;
@@ -541,8 +680,9 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     if (b) {
       const on = s.mode === "bark";
       const k = on ? 1 + Math.max(0, Math.sin(t * 9)) * 0.15 : 0;
-      b.scale.lerp(tmp.p.set(2.1 * k, 1.31 * k, 1), Math.min(1, d * 14));
+      b.scale.lerp(tmp.p.set((s.ask ? 4.6 : 2.1) * k, (s.ask ? 1.15 : 1.31) * k, 1), Math.min(1, d * 14));
       b.visible = b.scale.x > 0.02;
+      b.position.x = s.ask ? 1.6 : 0.5; // ฟองยาวเลื่อนให้หางชี้ที่หัวหมา
     }
 
     // รอยเท้าบนหิมะ (ค่อยๆ จางหาย)
@@ -668,7 +808,7 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
           </group>
         </group>
         <sprite ref={bark} position={[0.5, 1.6, 0.3]} scale={[0, 0, 1]} visible={false}>
-          <spriteMaterial map={barkTex} transparent depthWrite={false} toneMapped={false} />
+          <spriteMaterial ref={bubbleMat} map={barkTex} transparent depthWrite={false} toneMapped={false} />
         </sprite>
       </group>
     </>

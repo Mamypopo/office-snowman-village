@@ -34,8 +34,8 @@ export function depthScale(y: number) {
  * ซากน้ำแข็งที่ละลายแล้วกว้างกว่าตัวปกติ จึงเผื่อที่ให้มากขึ้น
  */
 function gap(a: { pos_y: number; melted?: boolean }, b: { pos_y: number; melted?: boolean }) {
-  const w = (s: { pos_y: number; melted?: boolean }) => 7.2 * depthScale(s.pos_y) * (s.melted ? 1.35 : 1);
-  return { x: (w(a) + w(b)) / 2, y: 21 * (depthScale(a.pos_y) + depthScale(b.pos_y)) / 2 };
+  const w = (s: { pos_y: number; melted?: boolean }) => 10 * depthScale(s.pos_y) * (s.melted ? 1.35 : 1);
+  return { x: (w(a) + w(b)) / 2, y: 24 * (depthScale(a.pos_y) + depthScale(b.pos_y)) / 2 };
 }
 
 /** ระยะแบบวงรีที่ปรับตามขนาดแล้ว: < 1 แปลว่าทับกัน */

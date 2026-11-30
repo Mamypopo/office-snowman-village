@@ -7,6 +7,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import * as THREE from "three";
 import { candyTexture, CLAY, glowTexture, snowTextures, SoftShadow, warmPoolTexture, windowTexture } from "./three/soft";
 import { Dog, Grandstand, Person, randomLook } from "./three/critters";
+import { firTierGeometry } from "./three/fir";
 
 /**
  * ฉากหมู่บ้านหิมะ 3D เต็มจอ สไตล์ดินปั้น / ของเล่นจิ๋ว (Cozy Claymorphism / Miniature Toy Diorama)
@@ -477,27 +478,33 @@ function useCanvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) 
   return tex;
 }
 
-/** แผ่นป้ายรูปใบไม้โค้ง (ปลายซ้ายบนม้วนขึ้น) ขนาดราว 6 × 3.8 */
+/**
+ * แผ่นป้ายเบจ: สี่เหลี่ยมมุมมน มุมซ้ายบนแหลมยื่นขึ้น ขอบบนเป็นคลื่นตัว S ขอบขวาโค้งป่อง (ขนาดราว 6.6 × 4)
+ */
 function bannerShape() {
   const s = new THREE.Shape();
-  s.moveTo(-3.0, -1.5);
-  s.lineTo(-3.0, 1.1);
-  s.bezierCurveTo(-3.0, 2.15, -1.95, 2.35, -1.15, 1.65);
-  s.bezierCurveTo(-0.3, 0.95, 0.9, 1.15, 2.1, 1.15);
-  s.bezierCurveTo(2.75, 1.15, 3.0, 0.8, 3.0, 0.2);
-  s.lineTo(3.0, -1.15);
-  s.bezierCurveTo(3.0, -1.7, 2.65, -1.95, 2.05, -1.95);
-  s.lineTo(-2.45, -1.95);
-  s.bezierCurveTo(-2.8, -1.95, -3.0, -1.8, -3.0, -1.5);
+  s.moveTo(-3.3, 2.05); // ปลายแหลมซ้ายบน
+  s.bezierCurveTo(-2.75, 2.0, -2.4, 1.25, -1.6, 1.2); // คลื่นตัว S ลงมา
+  s.lineTo(1.7, 1.2);
+  s.bezierCurveTo(2.9, 1.2, 3.3, 0.3, 3.3, -0.4); // ขอบขวาโค้งป่อง
+  s.bezierCurveTo(3.3, -1.3, 2.7, -1.9, 1.8, -1.9);
+  s.lineTo(-2.85, -1.9);
+  s.quadraticCurveTo(-3.3, -1.9, -3.3, -1.45);
+  s.lineTo(-3.3, 2.05);
   return s;
 }
 
-/** ใบไม้เขียว ปลายแหลมชี้ขวาบน */
+/** แผ่นสีเขียว: ทรงเดียวกันแต่กลับด้าน มุมขวาบนแหลม มุมอื่นมน (ขนาดราว 2.2 × 2.6) */
 function leafShape() {
   const s = new THREE.Shape();
-  s.moveTo(-1.0, -1.35);
-  s.bezierCurveTo(-1.25, 0.55, 0.15, 1.45, 1.1, 1.55);
-  s.bezierCurveTo(1.25, 0.25, 0.45, -1.2, -1.0, -1.35);
+  s.moveTo(1.1, 1.35); // ปลายแหลมขวาบน
+  s.bezierCurveTo(0.55, 1.15, -0.2, 0.85, -0.65, 0.8); // ขอบบนเว้า
+  s.quadraticCurveTo(-1.05, 0.75, -1.05, 0.35);
+  s.lineTo(-1.05, -0.85);
+  s.quadraticCurveTo(-1.05, -1.25, -0.65, -1.25);
+  s.lineTo(0.55, -1.25);
+  s.quadraticCurveTo(1.05, -1.25, 1.05, -0.75);
+  s.bezierCurveTo(1.05, 0.0, 1.0, 0.8, 1.1, 1.35); // ขอบขวาขึ้นไปหาปลายแหลม
   return s;
 }
 
@@ -770,12 +777,12 @@ function SemedBuilding({ night }: { night: boolean }) {
       </RoundedBox>
 
       {/* ป้ายใบไม้เบจ + ตัวหนังสือ */}
-      <group position={[-2.55, 6.55, CLAD_Z + 0.22]} rotation={[0, 0, 0.02]}>
+      <group position={[-3.15, 6.65, CLAD_Z + 0.22]}>
         <mesh geometry={geo.banner} castShadow>
           <meshStandardMaterial color={SEMED.leafBeige} {...CLAY} />
         </mesh>
-        <mesh position={[0.05, -0.25, 0.28]}>
-          <planeGeometry args={[5.4, 3.375]} />
+        <mesh position={[0.05, -0.35, 0.28]}>
+          <planeGeometry args={[5.6, 3.5]} />
           <meshStandardMaterial map={bannerTex} transparent {...CLAY} emissive="#ffffff" emissiveMap={bannerTex} emissiveIntensity={night ? 0.45 : 0} />
         </mesh>
       </group>
@@ -784,13 +791,9 @@ function SemedBuilding({ night }: { night: boolean }) {
       {night && <pointLight position={[-2.5, 6.4, CLAD_Z + 2.4]} color="#ffe2b0" intensity={9} distance={7} decay={2} />}
 
       {/* ใบไม้เขียว */}
-      <group position={[2.3, 6.0, CLAD_Z + 0.22]} scale={1.1}>
+      <group position={[2.4, 6.1, CLAD_Z + 0.22]} scale={1.05}>
         <mesh geometry={geo.leaf} castShadow>
           <meshStandardMaterial color={SEMED.green} {...CLAY} />
-        </mesh>
-        <mesh position={[0.02, 0.05, 0.24]} rotation={[0, 0, -0.63]}>
-          <capsuleGeometry args={[0.035, 2.5, 4, 8]} />
-          <meshStandardMaterial color={SEMED.greenDark} {...CLAY} />
         </mesh>
       </group>
 
@@ -912,20 +915,27 @@ function SemedBuilding({ night }: { night: boolean }) {
   );
 }
 
-/* ---------- ต้นสนพุ่มกลมซ้อนชั้น ---------- */
-const PUFFS: [number, number][] = [
-  [1.05, 1.3],
-  [1.95, 1.08],
-  [2.75, 0.86],
-  [3.45, 0.64],
-  [4.0, 0.42],
+/* ---------- ต้นสนทรงกรวยซ้อนชั้น (แบบเดียวกับต้นคริสต์มาส) ---------- */
+const PINE_TIERS: [number, number, number][] = [
+  [0.35, 2.2, 1.5],
+  [1.1, 2.95, 1.22],
+  [1.85, 3.6, 0.95],
+  [2.55, 4.15, 0.68],
+  [3.2, 4.65, 0.44],
 ];
+const pineGeoCache = new Map<boolean, THREE.BufferGeometry[]>();
+function pineGeometries(night: boolean) {
+  let g = pineGeoCache.get(night);
+  if (!g) {
+    g = PINE_TIERS.map(([y0, y1, r], i) => firTierGeometry(y0, y1, r, i + 3, night, i === PINE_TIERS.length - 1));
+    pineGeoCache.set(night, g);
+  }
+  return g;
+}
 
 function Pine({ position, s = 1, night }: { position: V3; s?: number; night: boolean }) {
-  const green = night ? "#6aa995" : "#7fbf9c";
-  const greenDeep = night ? "#5f9c88" : "#6eae8c";
-  const snow = snowMat(night);
   const moundMat = useMoundMaterial(night);
+  const tiers = pineGeometries(night);
   return (
     <group position={position}>
       <SoftShadow position={[0.25 * s, 0, 0.2 * s]} size={[3.4 * s, 3.0 * s]} opacity={night ? 0.45 : 0.4} />
@@ -933,27 +943,16 @@ function Pine({ position, s = 1, night }: { position: V3; s?: number; night: boo
       <mesh position={[0.1 * s, 0, 0.15 * s]} scale={[1.55 * s, 0.38 * s, 1.35 * s]} material={moundMat}>
         <sphereGeometry args={[1, 32, 18]} />
       </mesh>
-      <group scale={s}>
+      <group scale={s} rotation={[0, s * 2.3, 0]}>
         <mesh position={[0, 0.3, 0]} castShadow>
           <capsuleGeometry args={[0.2, 0.4, 6, 12]} />
           <meshStandardMaterial color="#b08463" {...CLAY} />
         </mesh>
-        {PUFFS.map(([y, r], i) => (
-          <group key={i}>
-            <mesh position={[0, y, 0]} scale={[1, 0.72, 1]} castShadow receiveShadow>
-              <sphereGeometry args={[r, 32, 24]} />
-              <meshStandardMaterial color={i % 2 ? greenDeep : green} {...CLAY} />
-            </mesh>
-            <mesh position={[0, y + r * 0.34, 0]} scale={[1, 0.42, 1]} castShadow>
-              <sphereGeometry args={[r * 0.82, 32, 18]} />
-              <meshStandardMaterial {...snow} />
-            </mesh>
-          </group>
+        {tiers.map((g, i) => (
+          <mesh key={i} geometry={g} castShadow receiveShadow>
+            <meshStandardMaterial vertexColors {...CLAY} roughness={0.85} />
+          </mesh>
         ))}
-        <mesh position={[0, 4.45, 0]} castShadow>
-          <sphereGeometry args={[0.24, 20, 16]} />
-          <meshStandardMaterial {...snow} />
-        </mesh>
       </group>
     </group>
   );
@@ -1143,8 +1142,8 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
         </mesh>
       ))}
 
-      <Grandstand position={[-19, 0, -6]} rotY={0.42} width={10} night={night} seed={3} banner="เชียร์ตุ๊กตาหิมะ!" colors={["#5aae4c", "#f2c23a"]} />
-      <Grandstand position={[19, 0, -7]} rotY={-0.38} width={9.5} night={night} seed={9} banner="SEMed สู้ๆ!" colors={["#e04a5c", "#6fa8e8"]} />
+      <Grandstand position={[-19, 0, -6]} rotY={0.42} width={10} night={night} seed={3} banner="SEMed" colors={["#5aae4c", "#f2c23a"]} />
+      <Grandstand position={[19, 0, -7]} rotY={-0.38} width={9.5} night={night} seed={9} banner="SEMed" colors={["#e04a5c", "#6fa8e8"]} />
       <SemedBuilding night={night} />
 
       <Pine position={[-28, 0, 4]} s={1.6} night={night} />

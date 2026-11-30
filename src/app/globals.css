@@ -319,11 +319,3 @@ body {
   }
 }
 
-/* กำลังลากเลื่อนลาน */
-.world-scroll.is-panning {
-  cursor: grabbing;
-  user-select: none;
-}
-.world-scroll.is-panning * {
-  cursor: grabbing !important;
-}

@@ -2,8 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Moon, Sun, Trophy, Plus, UserRound, Loader2, Images, ZoomIn, ZoomOut, Maximize } from "lucide-react";
-import { useWorldZoom, ZOOM_MAX } from "@/lib/useWorldZoom";
+import { Moon, Sun, Trophy, Plus, UserRound, Loader2, Images } from "lucide-react";
 import OfficeScene from "./OfficeScene";
 import ChristmasTree, { nextMilestone } from "./ChristmasTree";
 import Snowfall from "./Snowfall";
@@ -48,6 +47,9 @@ const zOf = (y: number) => 100 + Math.round(y * 10);
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** ความกว้างตุ๊กตา (px) ที่ yardScale = 1 และอยู่ลึกสุด×1 — เดิม 100 ดูเล็กเกินบนจอใหญ่ */
+const SPRITE_BASE = 150;
+
 export default function Village() {
   const [identity, setIdentity] = useState<Identity | null>(null);
   const [identityDraft, setIdentityDraft] = useState<(Partial<Identity> & { uuid: string }) | null>(null);
@@ -80,8 +82,6 @@ export default function Village() {
   const [treeAnchorY, setTreeAnchorY] = useState(0.81);
 
   const worldRef = useRef<HTMLDivElement>(null);
-  const worldContentRef = useRef<HTMLDivElement>(null);
-  const { zoom, liveZoom, zoomRef, zoomIn, zoomOut, reset: resetZoom } = useWorldZoom(worldRef, worldContentRef);
   const yardRef = useRef<HTMLDivElement>(null);
   const identityRef = useRef<Identity | null>(null);
   identityRef.current = identity;
@@ -157,7 +157,7 @@ export default function Village() {
     const el = yardRef.current;
     if (!el) return;
     const ro = new ResizeObserver(([entry]) => {
-      setYardScale(Math.min(1.25, Math.max(0.55, entry.contentRect.height / zoomRef.current / 430)));
+      setYardScale(Math.min(1.25, Math.max(0.55, entry.contentRect.height / 430)));
       const worldH = el.parentElement?.clientHeight ?? 0;
       if (worldH > 0) setTreeAnchorY((el.offsetTop + el.offsetHeight * 0.46) / worldH);
     });
@@ -391,8 +391,8 @@ export default function Village() {
   const posOf = (s: PublicSnowman) => layout.get(s.id) ?? { x: s.pos_x, y: s.pos_y };
   // มิติความลึก: ตัวที่อยู่ไกล (บน) เล็กลงถึง 0.75x ตัวที่อยู่ใกล้จอ (ล่าง) ใหญ่ขึ้นถึง 1.1x
   /** ขนาดลานจริงบนจอ (รวมซูม) */
-  const ys = yardScale * zoom;
-  const spriteWidth = (s: PublicSnowman) => 100 * ys * depthScale(posOf(s).y);
+  const ys = yardScale;
+  const spriteWidth = (s: PublicSnowman) => SPRITE_BASE * ys * depthScale(posOf(s).y);
   const podiumOrder = [top3[1], top3[0], top3[2]];
   const podiumH = [52, 74, 38];
 
@@ -481,16 +481,11 @@ export default function Village() {
       {/* ---------- โลก (เลื่อนซ้าย-ขวาได้) ---------- */}
       <div
         ref={worldRef}
-        className={`world-scroll absolute inset-0 isolate ${zoom > 1.001 ? "overflow-auto" : "overflow-x-auto overflow-y-hidden"}`}
-        style={{ touchAction: "pan-x pan-y" }}
+        className="world-scroll absolute inset-0 isolate overflow-x-auto overflow-y-hidden"
       >
-        <div
-          ref={worldContentRef}
-          className="relative"
-          style={{ width: `calc(max(100vw, 1700px) * ${zoom})`, height: `${zoom * 100}%` }}
-        >
+        <div className="relative h-full" style={{ width: "max(100vw, 1700px)" }}>
           <div className="absolute inset-0">
-            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} paused={sceneHidden} zoom={zoom} />
+            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} paused={sceneHidden} />
           </div>
 
           <div ref={yardRef} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
@@ -499,7 +494,7 @@ export default function Village() {
               className="absolute left-1/2"
               style={{ top: "46%", transform: `translate(-50%, -100%) scale(${1.05 * ys})`, transformOrigin: "50% 100%", zIndex: zOf(46) }}
             >
-              <ChristmasTree count={snowmen.length} night={night} paused={sceneHidden} zoom={zoom} />
+              <ChristmasTree count={snowmen.length} night={night} paused={sceneHidden} />
             </div>
 
             {/* โพเดียม Top 3 */}
@@ -585,22 +580,6 @@ export default function Village() {
 
       <Snowfall />
       <Santa trigger={santaTrigger} onCatch={catchSanta} />
-      {/* ปุ่มซูมลาน */}
-      <div className="frost-pill absolute bottom-14 right-3 z-30 flex flex-col items-center gap-0.5 rounded-2xl p-1 text-[var(--ink)]">
-        <button onClick={zoomIn} disabled={liveZoom >= ZOOM_MAX - 0.01} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมเข้า" title="ซูมเข้า (ล้อเมาส์ / บีบสองนิ้ว)">
-          <ZoomIn size={18} />
-        </button>
-        <span className="text-[10px] font-semibold tabular-nums">{Math.round(liveZoom * 100)}%</span>
-        <button onClick={zoomOut} disabled={liveZoom <= 1.001} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมออก" title="ซูมออก">
-          <ZoomOut size={18} />
-        </button>
-        {liveZoom > 1.001 && (
-          <button onClick={resetZoom} className="rounded-xl p-2 hover:bg-white/70" aria-label="ดูทั้งลาน" title="ดูทั้งลาน">
-            <Maximize size={16} />
-          </button>
-        )}
-      </div>
-
       <Ticker items={data?.ticker ?? []} />
 
       {/* อาวุธที่กำลังพุ่ง */}
