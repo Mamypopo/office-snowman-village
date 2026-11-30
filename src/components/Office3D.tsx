@@ -30,7 +30,7 @@ function rng(seed: number) {
 const SCENE_FRAC = 0.6;
 const CAM_POS = new THREE.Vector3(9, 7.5, 33);
 const CAM_TARGET = new THREE.Vector3(0, 6.2, 0);
-const DOOR = new THREE.Vector3(-0.4, 0, 4.7);
+const DOOR = new THREE.Vector3(-0.3, 0, 5.4);
 const PLAZA_R = 3.1;
 
 const LIGHT_COLORS = ["#ff8a95", "#ffd77a", "#8fe3b0", "#8fd0ff", "#ffaee0"];
@@ -675,6 +675,432 @@ function Building({ position, W, H, D, wall, trim, night, seed, entrance, sign }
   );
 }
 
+/* ------------------------------------------------------------------ */
+/* ตึก SEMed (อาชีวเวชศาสตร์ไทย) ปั้นแบบดินน้ำมันจากภาพ render จริง        */
+/*  - ชั้นล่างเปิดโล่ง 2 ชั้น เสาขาว + โถงกระจก + กรอบประตูสีเหลือง          */
+/*  - ผนังหน้าบุระแนงอลูมิเนียมแนวตั้ง กรอบเบจ                              */
+/*  - ป้ายใบไม้สีเบจ "อาชีวเวชศาสตร์ไทย" + ใบไม้เขียว + โลโก้ SEMed สีทอง    */
+/*  - กระบะต้นไม้ชั้น 2 ด้านขวา, สระน้ำ (กลายเป็นน้ำแข็ง) + แปลงดอกไม้หน้าตึก  */
+/* ------------------------------------------------------------------ */
+
+const SEMED = {
+  body: "#ece3d1",
+  frame: "#d9c7a2",
+  trim: "#f7f1e6",
+  finBack: "#8e939b",
+  fin: "#d3d6db",
+  leafBeige: "#d6c193",
+  green: "#5aae4c",
+  greenDark: "#3f8a3a",
+  gold: "#f2c23a",
+  yellow: "#f4c63d",
+  core: "#a79d8a",
+  shrub: "#5f9e57",
+};
+
+function fontFamily() {
+  return getComputedStyle(document.body).getPropertyValue("--font-mitr").trim() || "sans-serif";
+}
+
+/** texture จาก canvas (วาดครั้งเดียว ทิ้งเมื่อ unmount) */
+function useCanvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, deps: unknown[]) {
+  const tex = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d")!);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }, deps); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => tex.dispose(), [tex]);
+  return tex;
+}
+
+/** แผ่นป้ายรูปใบไม้โค้ง (ปลายซ้ายบนม้วนขึ้น) ขนาดราว 6 × 3.8 */
+function bannerShape() {
+  const s = new THREE.Shape();
+  s.moveTo(-3.0, -1.5);
+  s.lineTo(-3.0, 1.1);
+  s.bezierCurveTo(-3.0, 2.15, -1.95, 2.35, -1.15, 1.65);
+  s.bezierCurveTo(-0.3, 0.95, 0.9, 1.15, 2.1, 1.15);
+  s.bezierCurveTo(2.75, 1.15, 3.0, 0.8, 3.0, 0.2);
+  s.lineTo(3.0, -1.15);
+  s.bezierCurveTo(3.0, -1.7, 2.65, -1.95, 2.05, -1.95);
+  s.lineTo(-2.45, -1.95);
+  s.bezierCurveTo(-2.8, -1.95, -3.0, -1.8, -3.0, -1.5);
+  return s;
+}
+
+/** ใบไม้เขียว ปลายแหลมชี้ขวาบน */
+function leafShape() {
+  const s = new THREE.Shape();
+  s.moveTo(-1.0, -1.35);
+  s.bezierCurveTo(-1.25, 0.55, 0.15, 1.45, 1.1, 1.55);
+  s.bezierCurveTo(1.25, 0.25, 0.45, -1.2, -1.0, -1.35);
+  return s;
+}
+
+function SemedBuilding({ night }: { night: boolean }) {
+  const W = 13;
+  const H = 10;
+  const FRONT = 2.4; // ผนังกระจกโถงชั้นล่าง (ถอยเข้าไป)
+  const CLAD_Z = 4.2; // หน้ากรอบระแนง
+  const CLAD_Y0 = 4.0;
+  const CLAD_Y1 = 9.5;
+  const snow = snowMat(night);
+
+  const geo = useMemo(
+    () => ({
+      banner: new THREE.ExtrudeGeometry(bannerShape(), { depth: 0.16, bevelEnabled: true, bevelThickness: 0.1, bevelSize: 0.1, bevelSegments: 4, curveSegments: 32 }),
+      leaf: new THREE.ExtrudeGeometry(leafShape(), { depth: 0.14, bevelEnabled: true, bevelThickness: 0.09, bevelSize: 0.08, bevelSegments: 4, curveSegments: 32 }),
+      sideWin: new RoundedBoxGeometry(1.3, 0.8, 0.16, 2, 0.06),
+    }),
+    [],
+  );
+  useEffect(() => () => Object.values(geo).forEach((g) => g.dispose()), [geo]);
+
+  const { fins, sideWins, shrubs, lumps, drips, lights } = useMemo(() => {
+    const rand = rng(77);
+    const fins: number[] = [];
+    for (let x = -6.25; x <= 6.25; x += 0.24) fins.push(x);
+
+    const sideWins: { pos: V3; lit: boolean }[] = [];
+    for (const y of [5.0, 6.6, 8.2]) for (const z of [-0.6, 1.2]) sideWins.push({ pos: [W / 2 + 0.02, y, z], lit: rand() > 0.3 });
+    for (const y of [1.6, 3.2]) sideWins.push({ pos: [W / 2 + 0.02, y, 1.2], lit: rand() > 0.2 });
+
+    // พุ่มไม้บนกระบะชั้น 2 + แนวพุ่มไม้หน้าตึก
+    const shrubs: { pos: V3; s: number }[] = [];
+    for (let x = 2.0; x <= 6.0; x += 0.42) shrubs.push({ pos: [x, 2.75, 3.3 + (rand() - 0.5) * 0.3], s: 0.32 + rand() * 0.12 });
+    for (let x = -6.0; x <= -2.6; x += 0.5) shrubs.push({ pos: [x, 0.62, 4.25 + (rand() - 0.5) * 0.2], s: 0.3 + rand() * 0.1 });
+
+    const lumps: { pos: V3; s: number }[] = [];
+    const ring = (n: number, from: [number, number], to: [number, number], y: number) => {
+      for (let i = 0; i < n; i++) {
+        const t = (i + 0.5) / n;
+        lumps.push({ pos: [from[0] + (to[0] - from[0]) * t, y, from[1] + (to[1] - from[1]) * t], s: 0.42 + rand() * 0.2 });
+      }
+    };
+    const ex = W / 2 + 0.2;
+    ring(17, [-ex, CLAD_Z + 0.1], [ex, CLAD_Z + 0.1], H + 0.5);
+    ring(10, [ex, CLAD_Z], [ex, -4.2], H + 0.5);
+
+    const drips: { pos: V3; h: number; rotY: number }[] = [];
+    for (let x = -W / 2 + 0.5; x < W / 2 - 0.3; x += 0.8 + rand() * 1.1) drips.push({ pos: [x, H, CLAD_Z + 0.3], h: 0.25 + rand() * 0.45, rotY: 0 });
+    for (let z = CLAD_Z - 0.4; z > -4; z -= 0.9 + rand() * 1.1) drips.push({ pos: [W / 2 + 0.3, H, z], h: 0.25 + rand() * 0.45, rotY: Math.PI / 2 });
+
+    // สายไฟประดับห้อยใต้ขอบกรอบระแนง และตามแนวกระบะต้นไม้
+    const lights: { p: THREE.Vector3; color: string; phase: number }[] = [];
+    const string = (a: V3, b: V3, seg: number, per: number, sagH = 0.3) => {
+      const n = seg * per;
+      for (let i = 0; i <= n; i++) {
+        const t = i / n;
+        const sag = Math.sin(((i % per) / per) * Math.PI) * sagH;
+        lights.push({
+          p: new THREE.Vector3(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag, a[2] + (b[2] - a[2]) * t),
+          color: LIGHT_COLORS[i % LIGHT_COLORS.length],
+          phase: rand() * Math.PI * 2,
+        });
+      }
+    };
+    string([-W / 2 + 0.2, CLAD_Y0 - 0.25, CLAD_Z + 0.15], [W / 2 - 0.2, CLAD_Y0 - 0.25, CLAD_Z + 0.15], 8, 4);
+    string([W / 2 + 0.25, H - 0.3, CLAD_Z - 0.3], [W / 2 + 0.25, H - 0.3, -3.8], 5, 4);
+    string([1.9, 2.55, 4.2], [6.2, 2.55, 4.2], 3, 4, 0.18);
+
+    return { fins, sideWins, shrubs, lumps, drips, lights };
+  }, []);
+
+  // ข้อความบนป้ายใบไม้เบจ
+  const bannerTex = useCanvasTex(
+    1024,
+    640,
+    (g) => {
+      const fam = fontFamily();
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillStyle = "#3f8f36";
+      g.font = `700 128px ${fam}, sans-serif`;
+      g.fillText("อาชีวเวชศาสตร์ไทย", 512, 250);
+      g.font = `600 64px ${fam}, sans-serif`;
+      g.fillText("Thai Occupational Medicine", 512, 380);
+      g.font = `600 72px ${fam}, sans-serif`;
+      g.fillStyle = "#5f6b4f";
+      g.fillText("by", 370, 490);
+      g.fillStyle = "#c98f0e";
+      g.font = `800 86px ${fam}, sans-serif`;
+      g.fillText("SEMed", 540, 490);
+    },
+    [],
+  );
+
+  // โลโก้ SEMed ตัวทอง (กลางคืนเรืองแสง)
+  const logoTex = useCanvasTex(
+    1024,
+    320,
+    (g) => {
+      const fam = fontFamily();
+      g.textAlign = "left";
+      g.textBaseline = "middle";
+      g.font = `800 210px ${fam}, sans-serif`;
+      if (night) {
+        g.shadowColor = "rgba(255,200,80,0.95)";
+        g.shadowBlur = 36;
+      }
+      g.lineWidth = 14;
+      g.strokeStyle = night ? "#7a4d10" : "#6b4a1c";
+      g.strokeText("SEMed", 40, 170);
+      g.fillStyle = night ? "#ffd864" : SEMED.gold;
+      g.fillText("SEMed", 40, 170);
+      const w = g.measureText("SEMed").width;
+      // ใบไม้เขียว + ลูกศรชี้ขึ้นท้ายโลโก้
+      g.shadowBlur = 0;
+      g.fillStyle = "#6cc04a";
+      g.beginPath();
+      g.ellipse(40 + w * 0.79, 70, 34, 20, -0.6, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = night ? "#ffd864" : SEMED.gold;
+      g.lineWidth = 20;
+      g.lineCap = "round";
+      g.beginPath();
+      g.moveTo(70 + w, 250);
+      g.lineTo(70 + w, 60);
+      g.moveTo(70 + w - 34, 96);
+      g.lineTo(70 + w, 56);
+      g.lineTo(70 + w + 34, 96);
+      g.stroke();
+    },
+    [night],
+  );
+
+  const glass = night ? windowTexture("warm") : windowTexture("day");
+  const sideGlass = (lit: boolean) => (night ? (lit ? windowTexture("warm") : windowTexture("off")) : windowTexture("day"));
+  const cols = [-5.7, -2.3, 1.7, 5.8];
+  const cladH = CLAD_Y1 - CLAD_Y0;
+
+  return (
+    <group>
+      <SoftShadow position={[0.6, 0, 0.8]} size={[W * 1.55, 9 * 1.75]} opacity={night ? 0.5 : 0.42} />
+
+      {/* ฐาน + บันได */}
+      <RoundedBox args={[W + 0.6, 0.4, 9.2]} radius={0.16} smoothness={4} position={[0, 0.2, 0.2]} receiveShadow>
+        <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+      </RoundedBox>
+      <RoundedBox args={[4.6, 0.22, 1.0]} radius={0.1} smoothness={3} position={[-0.3, 0.11, 5.05]} receiveShadow>
+        <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+      </RoundedBox>
+
+      {/* ตัวตึก */}
+      <RoundedBox args={[W, H - 0.4, 6.4]} radius={0.3} smoothness={4} position={[0, 0.4 + (H - 0.4) / 2, FRONT - 3.2]} castShadow receiveShadow>
+        <meshStandardMaterial color={SEMED.body} {...CLAY} />
+      </RoundedBox>
+      {/* แกนบันไดสีเทาน้ำตาลด้านข้าง */}
+      <RoundedBox args={[0.7, H + 0.7, 2.4]} radius={0.2} smoothness={4} position={[W / 2 + 0.2, (H + 0.7) / 2, -2.6]} castShadow receiveShadow>
+        <meshStandardMaterial color={SEMED.core} {...CLAY} />
+      </RoundedBox>
+      {[2.2, 4.6, 7.0].map((y) => (
+        <RoundedBox key={y} args={[0.12, 1.1, 0.7]} radius={0.05} smoothness={2} position={[W / 2 + 0.56, y, -2.6]}>
+          <meshStandardMaterial map={sideGlass(true)} {...CLAY} roughness={0.75} />
+        </RoundedBox>
+      ))}
+
+      {/* หน้าต่างด้านข้าง */}
+      {sideWins.map((w, i) => (
+        <group key={i} position={w.pos} rotation={[0, Math.PI / 2, 0]}>
+          <mesh geometry={geo.sideWin}>
+            <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+          </mesh>
+          <mesh position={[0, 0, 0.05]} scale={[0.86, 0.78, 1]} geometry={geo.sideWin}>
+            {night && w.lit ? <meshBasicMaterial map={sideGlass(true)} toneMapped={false} /> : <meshStandardMaterial map={sideGlass(false)} {...CLAY} roughness={0.75} />}
+          </mesh>
+          <RoundedBox args={[1.4, 0.16, 0.32]} radius={0.07} smoothness={2} position={[0, -0.46, 0.12]} castShadow>
+            <meshStandardMaterial {...snow} />
+          </RoundedBox>
+        </group>
+      ))}
+
+      {/* โถงกระจกชั้นล่าง (สูง 2 ชั้น) */}
+      <RoundedBox args={[W - 1.2, CLAD_Y0 - 0.5, 0.2]} radius={0.08} smoothness={3} position={[0, 0.4 + (CLAD_Y0 - 0.5) / 2, FRONT + 0.05]}>
+        {night ? <meshBasicMaterial map={glass} toneMapped={false} /> : <meshStandardMaterial map={glass} {...CLAY} roughness={0.7} />}
+      </RoundedBox>
+      {/* คานพื้นชั้น 2 พาดหน้ากระจก (ฝั่งขวาของประตู) + เส้นแบ่งกระจก */}
+      <RoundedBox args={[W / 2 - 1.2, 0.3, 0.3]} radius={0.1} smoothness={2} position={[W / 4 + 0.6, 2.25, FRONT + 0.2]}>
+        <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+      </RoundedBox>
+      {[-4.3, -3.4, 2.9, 4.4].map((x) => (
+        <RoundedBox key={x} args={[0.08, CLAD_Y0 - 0.5, 0.1]} radius={0.03} smoothness={2} position={[x, 0.4 + (CLAD_Y0 - 0.5) / 2, FRONT + 0.18]}>
+          <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+        </RoundedBox>
+      ))}
+
+      {/* กรอบประตูสีเหลือง */}
+      <group position={[-0.3, 0, FRONT + 0.2]}>
+        {[-1.15, 1.15].map((x) => (
+          <RoundedBox key={x} args={[0.3, 3.2, 0.36]} radius={0.1} smoothness={3} position={[x, 0.4 + 1.6, 0]} castShadow>
+            <meshStandardMaterial color={SEMED.yellow} {...CLAY} />
+          </RoundedBox>
+        ))}
+        <RoundedBox args={[2.6, 0.3, 0.36]} radius={0.1} smoothness={3} position={[0, 3.45, 0]} castShadow>
+          <meshStandardMaterial color={SEMED.yellow} {...CLAY} />
+        </RoundedBox>
+        <RoundedBox args={[0.08, 2.0, 0.08]} radius={0.03} smoothness={2} position={[0, 1.4, 0.06]}>
+          <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+        </RoundedBox>
+        {/* พวงหรีดคริสต์มาสเหนือประตู */}
+        <mesh position={[0, 2.85, 0.26]} castShadow>
+          <torusGeometry args={[0.34, 0.14, 16, 36]} />
+          <meshStandardMaterial color="#4f9e6e" {...CLAY} />
+        </mesh>
+        <mesh position={[0, 2.55, 0.38]}>
+          <sphereGeometry args={[0.12, 18, 14]} />
+          <meshStandardMaterial color="#e5556a" {...CLAY} />
+        </mesh>
+      </group>
+
+      {/* เสาขาวชั้นล่าง */}
+      {cols.map((x) => (
+        <mesh key={x} position={[x, 0.4 + (CLAD_Y0 - 0.4) / 2, CLAD_Z - 0.55]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.26, 0.28, CLAD_Y0 - 0.4, 24]} />
+          <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+        </mesh>
+      ))}
+
+      {/* กระบะต้นไม้ชั้น 2 ด้านขวา */}
+      <RoundedBox args={[4.6, 0.7, 1.9]} radius={0.16} smoothness={4} position={[4.05, 2.2, 3.3]} castShadow receiveShadow>
+        <meshStandardMaterial color={SEMED.frame} {...CLAY} />
+      </RoundedBox>
+
+      {/* แนวพุ่มไม้ + หิมะเกาะยอด */}
+      <Instances limit={shrubs.length} castShadow>
+        <sphereGeometry args={[1, 20, 14]} />
+        <meshStandardMaterial color={night ? "#3f6f4c" : SEMED.shrub} {...CLAY} />
+        {shrubs.map((s, i) => (
+          <Instance key={i} position={s.pos} scale={[s.s * 1.2, s.s, s.s * 1.1]} />
+        ))}
+      </Instances>
+      <Instances limit={shrubs.length}>
+        <sphereGeometry args={[1, 20, 12]} />
+        <meshStandardMaterial {...snow} />
+        {shrubs.map((s, i) => (
+          <Instance key={i} position={[s.pos[0], s.pos[1] + s.s * 0.62, s.pos[2]]} scale={[s.s * 0.95, s.s * 0.38, s.s * 0.9]} />
+        ))}
+      </Instances>
+
+      {/* ---------- ผนังหน้า: กรอบเบจ + ระแนงอลูมิเนียม ---------- */}
+      <RoundedBox args={[W + 0.4, cladH, CLAD_Z - FRONT + 0.2]} radius={0.2} smoothness={4} position={[0, (CLAD_Y0 + CLAD_Y1) / 2, (CLAD_Z + FRONT) / 2 - 0.1]} castShadow receiveShadow>
+        <meshStandardMaterial color={SEMED.frame} {...CLAY} />
+      </RoundedBox>
+      <mesh position={[0, (CLAD_Y0 + CLAD_Y1) / 2, CLAD_Z + 0.01]}>
+        <planeGeometry args={[W - 0.3, cladH - 0.5]} />
+        <meshStandardMaterial color={SEMED.finBack} {...CLAY} />
+      </mesh>
+      <Instances limit={fins.length} castShadow>
+        <boxGeometry args={[0.1, cladH - 0.5, 0.18]} />
+        <meshStandardMaterial color={SEMED.fin} {...CLAY} roughness={0.7} />
+        {fins.map((x, i) => (
+          <Instance key={i} position={[x, (CLAD_Y0 + CLAD_Y1) / 2, CLAD_Z + 0.1]} />
+        ))}
+      </Instances>
+      {/* ขอบใต้กรอบระแนง (ชายคาเหนือเสา) */}
+      <RoundedBox args={[W + 0.5, 0.28, CLAD_Z - FRONT + 0.5]} radius={0.1} smoothness={3} position={[0, CLAD_Y0 + 0.02, (CLAD_Z + FRONT) / 2]} castShadow>
+        <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+      </RoundedBox>
+      {/* แผงกันตกด้านบน */}
+      <RoundedBox args={[W + 0.4, H - CLAD_Y1 + 0.1, 6.6 + CLAD_Z - FRONT]} radius={0.2} smoothness={4} position={[0, (CLAD_Y1 + H) / 2, (CLAD_Z - 4.2) / 2]} castShadow receiveShadow>
+        <meshStandardMaterial color={SEMED.body} {...CLAY} />
+      </RoundedBox>
+
+      {/* ป้ายใบไม้เบจ + ตัวหนังสือ */}
+      <group position={[-2.55, 6.55, CLAD_Z + 0.22]} rotation={[0, 0, 0.02]}>
+        <mesh geometry={geo.banner} castShadow>
+          <meshStandardMaterial color={SEMED.leafBeige} {...CLAY} />
+        </mesh>
+        <mesh position={[0.05, -0.25, 0.28]}>
+          <planeGeometry args={[5.4, 3.375]} />
+          <meshStandardMaterial map={bannerTex} transparent {...CLAY} emissive="#ffffff" emissiveMap={bannerTex} emissiveIntensity={night ? 0.45 : 0} />
+        </mesh>
+      </group>
+
+      {/* ไฟส่องป้ายตอนกลางคืน */}
+      {night && <pointLight position={[-2.5, 6.4, CLAD_Z + 2.4]} color="#ffe2b0" intensity={9} distance={7} decay={2} />}
+
+      {/* ใบไม้เขียว */}
+      <group position={[2.3, 6.0, CLAD_Z + 0.22]} scale={1.1}>
+        <mesh geometry={geo.leaf} castShadow>
+          <meshStandardMaterial color={SEMED.green} {...CLAY} />
+        </mesh>
+        <mesh position={[0.02, 0.05, 0.24]} rotation={[0, 0, -0.63]}>
+          <capsuleGeometry args={[0.035, 2.5, 4, 8]} />
+          <meshStandardMaterial color={SEMED.greenDark} {...CLAY} />
+        </mesh>
+      </group>
+
+      {/* โลโก้ SEMed มุมขวาบน */}
+      <mesh position={[4.0, 8.65, CLAD_Z + 0.3]}>
+        <planeGeometry args={[4.8, 1.5]} />
+        {night ? <meshBasicMaterial map={logoTex} transparent toneMapped={false} /> : <meshStandardMaterial map={logoTex} transparent {...CLAY} />}
+      </mesh>
+      {night && <pointLight position={[4.2, 8.7, CLAD_Z + 1.4]} color="#ffcf6a" intensity={6} distance={6} decay={2} />}
+
+      {/* หลังคาหิมะ */}
+      <RoundedBox args={[W + 0.7, 0.9, 7.0 + CLAD_Z - FRONT]} radius={0.42} smoothness={6} position={[0, H + 0.2, (CLAD_Z - 4.2) / 2]} castShadow receiveShadow>
+        <meshStandardMaterial {...snow} />
+      </RoundedBox>
+      <RoundedBox args={[W - 1.4, 0.6, 5.6]} radius={0.28} smoothness={6} position={[0, H + 0.65, -0.6]} castShadow>
+        <meshStandardMaterial {...snow} />
+      </RoundedBox>
+      <Instances limit={lumps.length} castShadow>
+        <sphereGeometry args={[1, 24, 18]} />
+        <meshStandardMaterial {...snow} />
+        {lumps.map((l, i) => (
+          <Instance key={i} position={l.pos} scale={[l.s * 1.25, l.s * 0.8, l.s * 1.15]} />
+        ))}
+      </Instances>
+      <Instances limit={drips.length}>
+        <capsuleGeometry args={[0.15, 1, 6, 12]} />
+        <meshStandardMaterial {...snow} />
+        {drips.map((d, i) => (
+          <Instance key={i} position={[d.pos[0], d.pos[1] - d.h / 2, d.pos[2]]} scale={[1, d.h, 1]} rotation={[0, d.rotY, 0]} />
+        ))}
+      </Instances>
+      <StringLights points={lights} night={night} />
+
+      {/* สระน้ำหน้าตึก (หน้าหนาวกลายเป็นลานน้ำแข็ง) + แปลงดอกคริสต์มาส */}
+      <group position={[4.4, 0, 5.2]}>
+        <RoundedBox args={[3.8, 0.42, 1.6]} radius={0.16} smoothness={4} position={[0, 0.21, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color={SEMED.trim} {...CLAY} />
+        </RoundedBox>
+        <mesh position={[0, 0.43, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[3.4, 1.2]} />
+          <meshStandardMaterial color={night ? "#8fb2e8" : "#bfe3f7"} roughness={0.25} metalness={0.05} emissive={night ? "#3a5590" : "#000000"} emissiveIntensity={0.4} />
+        </mesh>
+        {[-1.3, -0.5, 0.4, 1.2].map((x, i) => (
+          <group key={i} position={[x, 0.08, 1.0]}>
+            <mesh scale={[0.42, 0.26, 0.34]} castShadow>
+              <sphereGeometry args={[1, 18, 12]} />
+              <meshStandardMaterial color={night ? "#3f6f4c" : SEMED.shrub} {...CLAY} />
+            </mesh>
+            {[-0.18, 0.05, 0.2].map((dx, k) => (
+              <mesh key={k} position={[dx, 0.22, (k - 1) * 0.1]} scale={[0.1, 0.06, 0.1]}>
+                <sphereGeometry args={[1, 12, 8]} />
+                <meshStandardMaterial color={k === 1 ? "#ffd56b" : "#e5455e"} {...CLAY} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </group>
+
+      {/* ไฟส่องหน้าประตู */}
+      <LightPool position={[-0.3, 0, 5.8]} size={7} night={night} strength={1.1} />
+      {night && <pointLight position={[-0.3, 1.6, 4.4]} color={WARM} intensity={16} distance={10} decay={2} />}
+
+      {/* เนินหิมะพอกฐาน */}
+      <Mound position={[-W / 2 + 0.1, 0, 4.6]} s={1.0} night={night} />
+      <Mound position={[W / 2 + 0.5, 0, 0.5]} s={1.05} night={night} stretch={1.3} />
+    </group>
+  );
+}
+
 /* ---------- ต้นสนพุ่มกลมซ้อนชั้น ---------- */
 const PUFFS: [number, number][] = [
   [1.05, 1.3],
@@ -888,7 +1314,7 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
 
       <Building position={[-19, 0, -9]} W={9} H={7.5} D={6} wall="#dfe6f6" trim="#f5f3fb" night={night} seed={3} />
       <Building position={[19, 0, -10]} W={8} H={9} D={7} wall="#e3f0e8" trim="#f6f9f4" night={night} seed={9} />
-      <Building position={[0, 0, 0]} W={13} H={10} D={8} wall="#f8e6dc" trim="#fff7f0" night={night} seed={21} entrance sign="SEMED LIVINGCARE" />
+      <SemedBuilding night={night} />
 
       <Pine position={[-28, 0, 4]} s={1.6} night={night} />
       <Pine position={[-24, 0, 9]} s={1.1} night={night} />
