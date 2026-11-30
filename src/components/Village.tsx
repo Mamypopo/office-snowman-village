@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Moon, Sun, Trophy, Plus, UserRound, Loader2, Images } from "lucide-react";
+import { Moon, Sun, Trophy, Plus, UserRound, Images } from "lucide-react";
 import OfficeScene from "./OfficeScene";
 import ChristmasTree, { nextMilestone } from "./ChristmasTree";
 import Snowfall from "./Snowfall";
@@ -78,6 +78,14 @@ export default function Village() {
   const [demo, setDemo] = useState<number | null>(null);
   /** ฉากหลังเป็น 3D เต็มจอหรือไม่ (ถ้าใช่ ลานต้องโปร่งใสให้เห็นพื้นหิมะ 3D) */
   const [scene3d, setScene3d] = useState(false);
+  // หน้าโหลด: บังไว้จนฉากหลังวาดเฟรมแรกเสร็จ + ได้ข้อมูลหมู่บ้าน (กันเห็นฉากครึ่งๆ กลางๆ)
+  const [sceneReady, setSceneReady] = useState(false);
+  const onSceneReady = useCallback(() => setSceneReady(true), []);
+  const booting = !sceneReady || (!data && !loadError);
+  useEffect(() => {
+    const t = setTimeout(() => setSceneReady(true), 15000); // กันค้าง ถ้า 3D ช้าผิดปกติ
+    return () => clearTimeout(t);
+  }, []);
   /** ตำแหน่งโคนต้นคริสต์มาส เป็นสัดส่วนความสูงของโลก (ให้ฉาก 3D วางลานหิน/วงแสงตรงนั้น) */
   const [treeAnchorY, setTreeAnchorY] = useState(0.81);
 
@@ -485,7 +493,7 @@ export default function Village() {
       >
         <div className="relative h-full" style={{ width: "max(100vw, 1700px)" }}>
           <div className="absolute inset-0">
-            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} paused={sceneHidden} />
+            <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} onReady={onSceneReady} paused={sceneHidden} />
           </div>
 
           <div ref={yardRef} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
@@ -570,16 +578,31 @@ export default function Village() {
             )}
           </div>
 
-          {!data && !loadError && (
-            <div className="absolute inset-0 flex items-center justify-center">
-              <Loader2 className="animate-spin text-white" size={36} />
-            </div>
-          )}
         </div>
       </div>
 
       <Snowfall />
-      <Santa trigger={santaTrigger} onCatch={catchSanta} />
+      <AnimatePresence>
+        {booting && (
+          <motion.div
+            key="boot"
+            className="fixed inset-0 z-[88] flex flex-col items-center justify-center gap-4 bg-gradient-to-b from-[#1b2d5c] via-[#3e5f9c] to-[#cfe3f5]"
+            initial={{ opacity: 1 }}
+            exit={{ opacity: 0, transition: { duration: 0.6 } }}
+            role="status"
+            aria-live="polite"
+          >
+            <div className="boot-snowman text-7xl drop-shadow-[0_8px_16px_rgba(0,0,0,.3)]">☃️</div>
+            <div className="font-display text-xl text-white [text-shadow:0_2px_6px_rgba(0,0,0,.35)]">กำลังปั้นหมู่บ้านหิมะ…</div>
+            <div className="flex gap-2" aria-hidden>
+              {[0, 1, 2].map((i) => (
+                <span key={i} className="boot-dot h-2.5 w-2.5 rounded-full bg-white" style={{ animationDelay: `${i * 0.18}s` }} />
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {!booting && <Santa trigger={santaTrigger} onCatch={catchSanta} />}
       <Ticker items={data?.ticker ?? []} />
 
       {/* อาวุธที่กำลังพุ่ง */}

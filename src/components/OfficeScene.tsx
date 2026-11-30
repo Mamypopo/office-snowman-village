@@ -190,15 +190,8 @@ function Pine({ x, y, s, night }: { x: number; y: number; s: number; night: bool
   );
 }
 
-/** ฉาก 3D (three.js) โหลดเฉพาะฝั่ง client ระหว่างโหลดแสดงฉาก SVG ไปก่อน */
-const Office3D = dynamic(() => import("./Office3D"), {
-  ssr: false,
-  loading: () => (
-    <div className="absolute inset-x-0 top-0" style={{ height: "60%" }}>
-      <OfficeSceneSvg night={false} />
-    </div>
-  ),
-});
+/** ฉาก 3D (three.js) โหลดเฉพาะฝั่ง client (ระหว่างโหลดมีหน้าโหลดของ Village บังไว้) */
+const Office3D = dynamic(() => import("./Office3D"), { ssr: false, loading: () => null });
 
 function hasWebGL() {
   try {
@@ -219,9 +212,11 @@ interface Props {
   treeAnchorY?: number;
   /** แจ้งว่าฉากหลังเป็น 3D เต็มจอ (true) หรือเป็นภาพแบนครึ่งบน (false) */
   onBackdrop?: (is3d: boolean) => void;
+  /** ฉากหลังขึ้นจอพร้อมแล้ว (ใช้ปิดหน้าโหลด) */
+  onReady?: () => void;
 }
 
-export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, paused, zoom = 1 }: Props) {
+export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, onReady, paused, zoom = 1 }: Props) {
   const [photo, setPhoto] = useState<{ day: boolean; night: boolean }>({ day: false, night: false });
   const [webgl, setWebgl] = useState<boolean | null>(null);
 
@@ -238,8 +233,13 @@ export default function OfficeScene({ night, treeAnchorY = 0.81, onBackdrop, pau
   const usePhoto = night ? photo.night : photo.day;
   const is3d = !usePhoto && !!webgl;
   useEffect(() => onBackdrop?.(is3d), [is3d, onBackdrop]);
+  // ไม่มี WebGL / ใช้รูป → ไม่ต้องรอ 3D
+  useEffect(() => {
+    if (webgl === false || usePhoto) onReady?.();
+  }, [webgl, usePhoto, onReady]);
 
-  if (is3d) return <Office3D night={night} treeAnchorY={treeAnchorY} paused={paused} zoom={zoom} />;
+  if (webgl === null) return null;
+  if (is3d) return <Office3D night={night} treeAnchorY={treeAnchorY} paused={paused} zoom={zoom} onReady={onReady} />;
 
   // รูปถ่าย / SVG ใช้แค่ครึ่งบน (ลานด้านล่างเป็นพื้น CSS)
   return (

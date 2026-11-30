@@ -568,25 +568,41 @@ function Court({ width, night, colors }: { width: number; night: boolean; colors
 const PRINTS = 48;
 
 /** ฟองคำพูดการ์ตูน พอดีกับขนาด canvas */
-function drawBubble(g: CanvasRenderingContext2D, fam: string, text: string, px: number) {
+function drawBubble(g: CanvasRenderingContext2D, fam: string, lines: string[], px: number) {
   const w = g.canvas.width;
-  g.fillStyle = "#ffffff";
-  g.strokeStyle = "#2b2a35";
-  g.lineWidth = 8;
-  g.beginPath();
-  g.roundRect(10, 10, w - 20, 110, 50);
-  g.moveTo(70, 116);
-  g.lineTo(52, 150);
-  g.lineTo(104, 118);
+  const h = g.canvas.height;
+  const tailH = 44;
+  const bh = h - tailH - 16;
+  const cx = w / 2;
+  const path = () => {
+    g.beginPath();
+    g.roundRect(12, 10, w - 24, bh, Math.min(70, bh / 2));
+    // หางกลางล่าง ชี้ลงไปที่หัวน้องเนส
+    g.moveTo(cx - 26, 10 + bh - 4);
+    g.quadraticCurveTo(cx - 6, 10 + bh + tailH * 0.6, cx - 14, 10 + bh + tailH);
+    g.quadraticCurveTo(cx + 18, 10 + bh + tailH * 0.5, cx + 30, 10 + bh - 4);
+  };
+  // เงานุ่มๆ
+  g.save();
+  g.translate(0, 6);
+  g.fillStyle = "rgba(60,50,80,0.18)";
+  path();
   g.fill();
+  g.restore();
+  g.fillStyle = "#fffdf6";
+  g.strokeStyle = "#3a2f3f";
+  g.lineWidth = 9;
+  g.lineJoin = "round";
+  path();
   g.stroke();
-  g.fillStyle = "#ffffff";
-  g.fillRect(64, 108, 44, 10);
-  g.fillStyle = "#2b2a35";
-  g.font = `800 ${px}px ${fam}, sans-serif`;
+  g.fill();
+  g.fillStyle = "#3a2f3f";
+  g.font = `700 ${px}px ${fam}, sans-serif`;
   g.textAlign = "center";
   g.textBaseline = "middle";
-  g.fillText(text, w / 2, 68);
+  const lh = px * 1.15;
+  const y0 = 10 + bh / 2 - ((lines.length - 1) * lh) / 2 + 2;
+  lines.forEach((l, i) => g.fillText(l, cx, y0 + i * lh));
 }
 const DOG_SPEED = 1.5;
 
@@ -618,8 +634,8 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
   });
 
   // คำพูดของน้องเนส: เห่าสั้นๆ หรือขอไก่
-  const barkTex = useTextTex(256, 160, (g, fam) => drawBubble(g, fam, "โฮ่ง!", 64), "bark");
-  const askTex = useTextTex(640, 160, (g, fam) => drawBubble(g, fam, "มีไก่ให้เนสไหม", 56), "ask-chicken");
+  const barkTex = useTextTex(256, 200, (g, fam) => drawBubble(g, fam, ["โฮ่ง!"], 64), "bark2");
+  const askTex = useTextTex(400, 280, (g, fam) => drawBubble(g, fam, ["มีไก่ 🍗", "ให้เนสไหม?"], 54), "ask-chicken2");
   const bubbleMat = useRef<THREE.SpriteMaterial>(null);
 
   const tmp = useMemo(() => ({ o: new THREE.Object3D(), p: new THREE.Vector3(), tan: new THREE.Vector3() }), []);
@@ -679,10 +695,14 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     const b = bark.current;
     if (b) {
       const on = s.mode === "bark";
-      const k = on ? 1 + Math.max(0, Math.sin(t * 9)) * 0.15 : 0;
-      b.scale.lerp(tmp.p.set((s.ask ? 4.6 : 2.1) * k, (s.ask ? 1.15 : 1.31) * k, 1), Math.min(1, d * 14));
+      // เด้งตอนโผล่ แล้วลอยขึ้นลงเบาๆ (ไม่กระพริบขยายตลอด)
+      const k = on ? 1 : 0;
+      const sw = s.ask ? 2.3 : 1.45;
+      const sh = s.ask ? 1.61 : 1.13;
+      b.scale.lerp(tmp.p.set(sw * k, sh * k, 1), Math.min(1, d * 12));
       b.visible = b.scale.x > 0.02;
-      b.position.x = s.ask ? 1.6 : 0.5; // ฟองยาวเลื่อนให้หางชี้ที่หัวหมา
+      b.position.y = 1.35 + b.scale.y / 2 + Math.sin(t * 3) * 0.04;
+      if (bubbleMat.current) bubbleMat.current.rotation = on ? Math.sin(t * 2.4) * 0.04 : 0;
     }
 
     // รอยเท้าบนหิมะ (ค่อยๆ จางหาย)
@@ -807,7 +827,7 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
             </mesh>
           </group>
         </group>
-        <sprite ref={bark} position={[0.5, 1.6, 0.3]} scale={[0, 0, 1]} visible={false}>
+        <sprite ref={bark} position={[0, 1.6, 0.35]} scale={[0, 0, 1]} visible={false}>
           <spriteMaterial ref={bubbleMat} map={barkTex} transparent depthWrite={false} toneMapped={false} />
         </sprite>
       </group>

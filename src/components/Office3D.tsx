@@ -1082,6 +1082,20 @@ function Courtyard({ tree, front, night }: { tree: THREE.Vector3; front: THREE.V
 
 /* ------------------------------------------------------------------ */
 
+/** แจ้งพร้อมเมื่อวาดเสร็จไปไม่กี่เฟรม (shader คอมไพล์แล้ว ฉากขึ้นจอจริง) */
+function ReadySignal({ onReady }: { onReady?: () => void }) {
+  const frames = useRef(0);
+  const done = useRef(false);
+  useFrame(() => {
+    if (done.current) return;
+    if (++frames.current >= 3) {
+      done.current = true;
+      onReady?.();
+    }
+  });
+  return null;
+}
+
 function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) {
   const P = night ? PALETTE.night : PALETTE.day;
   const stage = useStage(treeAnchorY);
@@ -1166,11 +1180,13 @@ export default function Office3D({
   treeAnchorY = 0.81,
   paused = false,
   zoom = 1,
+  onReady,
 }: {
   night: boolean;
   treeAnchorY?: number;
   paused?: boolean;
   zoom?: number;
+  onReady?: () => void;
 }) {
   const P = night ? PALETTE.night : PALETTE.day;
   return (
@@ -1194,6 +1210,7 @@ export default function Office3D({
         }}
       >
         <World night={night} treeAnchorY={treeAnchorY} />
+        <ReadySignal onReady={onReady} />
       </Canvas>
     </div>
   );

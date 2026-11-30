@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { SANTA_INTERVAL_MS } from "@/lib/constants";
+import SantaSleigh from "./SantaSleigh";
 
 const FLIGHT_SEC = 11;
 
@@ -38,6 +39,10 @@ export default function Santa({ trigger, onCatch }: { trigger: number; onCatch: 
   }, [trigger]);
 
   const ltr = flight % 2 === 1;
+  // ใช้หน่วย px ทั้งต้นและปลาย (ถ้าปน px กับ vw แอนิเมชันจะไม่เลื่อน ค้างแล้วจางหาย)
+  const vw = typeof window === "undefined" ? 1280 : window.innerWidth;
+  const offLeft = -340;
+  const offRight = vw + 40;
 
   return (
     <AnimatePresence>
@@ -54,24 +59,23 @@ export default function Santa({ trigger, onCatch }: { trigger: number; onCatch: 
           }}
           className="fixed z-[55] cursor-pointer select-none text-5xl drop-shadow-[0_4px_8px_rgba(0,0,0,.35)] sm:text-6xl"
           style={{ top: "calc(64px + 4vh)", left: 0 }}
-          initial={{ x: ltr ? "-20vw" : "110vw", y: 0, opacity: 1 }}
+          initial={{ x: ltr ? offLeft : offRight, y: 0, opacity: 1 }}
           animate={
             caught
               ? { scale: [1, 1.5, 0], rotate: [0, 20, 360], opacity: [1, 1, 0] }
-              : { x: ltr ? "110vw" : "-20vw", y: [0, -18, 6, -14, 0, -10, 0] }
+              : { x: ltr ? offRight : offLeft, y: [0, -18, 6, -14, 0, -10, 0] }
           }
           transition={caught ? { duration: 0.7 } : { duration: FLIGHT_SEC, ease: "linear" }}
           onAnimationComplete={() => !caught && setFlying(false)}
-          exit={{ opacity: 0 }}
+          exit={{ opacity: 0, transition: { duration: 0.25 } }}
         >
-          <span className="inline-block" style={{ transform: ltr ? "scaleX(-1)" : undefined }}>
-            🦌🦌🛷
+          {/* SVG หันขวา: บินไปทางซ้ายต้องกลับด้าน */}
+          <span className="block" style={{ transform: ltr ? undefined : "scaleX(-1)" }}>
+            <SantaSleigh className="block h-auto w-[230px] sm:w-[300px]" />
           </span>
-          <span className="absolute -top-1 left-1/2 -translate-x-1/2 animate-bounce text-sm font-display text-white [text-shadow:0_1px_3px_#000]">
+          <span className="absolute -top-3 left-1/2 -translate-x-1/2 animate-bounce whitespace-nowrap text-sm font-display text-white [text-shadow:0_1px_3px_#000]">
             {caught ? "✨" : "คลิกเลย!"}
           </span>
-          {/* ซานต้านั่งบนเลื่อน (เลื่อนอยู่ท้ายขบวนเสมอ) */}
-          <span className={`absolute -top-4 text-4xl ${ltr ? "left-1" : "right-1"}`}>{caught ? "" : "🎅"}</span>
         </motion.button>
       )}
     </AnimatePresence>

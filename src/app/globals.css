@@ -313,7 +313,55 @@ body {
   to { transform: translateX(calc(-100% - 100vw)); }
 }
 
+/* ขบวนซานต้า (SantaSleigh.tsx) */
+.sv-leg, .sv-wave, .sv-sway, .sv-nod, .sv-tw { transform-box: fill-box; }
+.sv-leg { transform-origin: 50% 0%; animation: sv-gallop 0.5s ease-in-out infinite; }
+.sv-bob { animation: sv-bob 0.5s ease-in-out infinite; }
+.sv-nod { transform-origin: 30% 90%; animation: sv-nod 0.5s ease-in-out infinite; }
+.sv-wave { transform-origin: 0% 50%; animation: sv-wave 0.45s ease-in-out infinite alternate; }
+.sv-sway { transform-origin: 50% 100%; animation: sv-sway 1s ease-in-out infinite; }
+.sv-tw { transform-origin: 50% 50%; animation: sv-tw 1.2s ease-in-out infinite; }
+@keyframes sv-gallop {
+  0%, 100% { transform: rotate(34deg); }
+  50% { transform: rotate(-30deg); }
+}
+@keyframes sv-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+@keyframes sv-nod {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(5deg); }
+}
+@keyframes sv-wave {
+  from { transform: rotate(-70deg); }
+  to { transform: rotate(-20deg); }
+}
+@keyframes sv-sway {
+  0%, 100% { transform: rotate(-2deg) translateY(0); }
+  50% { transform: rotate(2deg) translateY(-3px); }
+}
+@keyframes sv-tw {
+  0%, 100% { opacity: 0.25; transform: scale(0.6); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+/* หน้าโหลด */
+.boot-snowman { animation: boot-hop 0.9s ease-in-out infinite; transform-origin: 50% 100%; }
+.boot-dot { animation: boot-dot 0.9s ease-in-out infinite; }
+@keyframes boot-hop {
+  0%, 100% { transform: translateY(0) scale(1.06, 0.94); }
+  45% { transform: translateY(-18px) scale(0.96, 1.04) rotate(-4deg); }
+  60% { transform: translateY(-18px) scale(0.96, 1.04) rotate(4deg); }
+}
+@keyframes boot-dot {
+  0%, 100% { opacity: 0.3; transform: translateY(0); }
+  50% { opacity: 1; transform: translateY(-6px); }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .boot-snowman, .boot-dot,
+  .sv-leg, .sv-bob, .sv-nod, .sv-wave, .sv-sway, .sv-tw,
   .wobble, .twinkle, .twinkle-slow, .star-pulse, .train, .puddle, .drip, .snow-crumb, .snow-chip, .puddle-seep {
     animation: none;
   }
