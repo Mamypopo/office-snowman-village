@@ -80,7 +80,8 @@ export default function Village() {
   const [treeAnchorY, setTreeAnchorY] = useState(0.81);
 
   const worldRef = useRef<HTMLDivElement>(null);
-  const { zoom, zoomRef, zoomIn, zoomOut, reset: resetZoom } = useWorldZoom(worldRef);
+  const worldContentRef = useRef<HTMLDivElement>(null);
+  const { zoom, liveZoom, zoomRef, zoomIn, zoomOut, reset: resetZoom } = useWorldZoom(worldRef, worldContentRef);
   const yardRef = useRef<HTMLDivElement>(null);
   const identityRef = useRef<Identity | null>(null);
   identityRef.current = identity;
@@ -483,7 +484,11 @@ export default function Village() {
         className={`world-scroll absolute inset-0 isolate ${zoom > 1.001 ? "overflow-auto" : "overflow-x-auto overflow-y-hidden"}`}
         style={{ touchAction: "pan-x pan-y" }}
       >
-        <div className="relative" style={{ width: `calc(max(100vw, 1700px) * ${zoom})`, height: `${zoom * 100}%` }}>
+        <div
+          ref={worldContentRef}
+          className="relative"
+          style={{ width: `calc(max(100vw, 1700px) * ${zoom})`, height: `${zoom * 100}%` }}
+        >
           <div className="absolute inset-0">
             <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} paused={sceneHidden} zoom={zoom} />
           </div>
@@ -582,14 +587,14 @@ export default function Village() {
       <Santa trigger={santaTrigger} onCatch={catchSanta} />
       {/* ปุ่มซูมลาน */}
       <div className="frost-pill absolute bottom-14 right-3 z-30 flex flex-col items-center gap-0.5 rounded-2xl p-1 text-[var(--ink)]">
-        <button onClick={zoomIn} disabled={zoom >= ZOOM_MAX - 0.01} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมเข้า" title="ซูมเข้า (ล้อเมาส์ / บีบสองนิ้ว)">
+        <button onClick={zoomIn} disabled={liveZoom >= ZOOM_MAX - 0.01} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมเข้า" title="ซูมเข้า (ล้อเมาส์ / บีบสองนิ้ว)">
           <ZoomIn size={18} />
         </button>
-        <span className="text-[10px] font-semibold tabular-nums">{Math.round(zoom * 100)}%</span>
-        <button onClick={zoomOut} disabled={zoom <= 1.001} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมออก" title="ซูมออก">
+        <span className="text-[10px] font-semibold tabular-nums">{Math.round(liveZoom * 100)}%</span>
+        <button onClick={zoomOut} disabled={liveZoom <= 1.001} className="rounded-xl p-2 hover:bg-white/70 disabled:opacity-40" aria-label="ซูมออก" title="ซูมออก">
           <ZoomOut size={18} />
         </button>
-        {zoom > 1.001 && (
+        {liveZoom > 1.001 && (
           <button onClick={resetZoom} className="rounded-xl p-2 hover:bg-white/70" aria-label="ดูทั้งลาน" title="ดูทั้งลาน">
             <Maximize size={16} />
           </button>

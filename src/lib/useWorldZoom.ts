@@ -5,43 +5,82 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObje
 export const ZOOM_MIN = 1;
 export const ZOOM_MAX = 2.6;
 const clamp = (z: number) => Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z));
+/** หยุดหมุน/บีบนานเท่านี้ค่อยขยาย layout จริง (ms) */
+const SETTLE_MS = 280;
 
 /**
- * ซูม/เลื่อนลานแบบแผนที่ บนกล่อง scroll (box)
- * - เนื้อหาข้างในต้องกว้าง/สูงเป็นสัดส่วนกับ zoom (ขยาย layout จริง ไม่ใช่ CSS scale → ภาพคม)
- * - ล้อเมาส์ / บีบทัชแพด = ซูมรอบตำแหน่งเมาส์, บีบสองนิ้วบนมือถือ = ซูม, ลากเมาส์ = เลื่อน
+ * ซูม/เลื่อนลานแบบแผนที่ บนกล่อง scroll (box) ที่มีเนื้อหา (content) กว้าง/สูงเป็นสัดส่วนกับ zoom
+ *
+ * ทำ 2 จังหวะเพื่อไม่ให้ฉาก 3D กะพริบ/ยืด:
+ *  1) ระหว่างหมุนล้อ/บีบ → ขยายด้วย CSS transform บน GPU อย่างเดียว (ไม่แตะ layout, ผืนผ้าใบ WebGL ไม่ถูก resize)
+ *  2) หยุดมือแล้ว → ขยาย layout จริงครั้งเดียว (ภาพคม) แล้วเลื่อน scroll ให้จุดเดิมยังอยู่ใต้เมาส์
  */
-export function useWorldZoom(boxRef: RefObject<HTMLDivElement | null>) {
+export function useWorldZoom(boxRef: RefObject<HTMLDivElement | null>, contentRef: RefObject<HTMLDivElement | null>) {
+  /** zoom ของ layout จริง (commit แล้ว) */
   const [zoom, setZoom] = useState(1);
   const zoomRef = useRef(1);
-  zoomRef.current = zoom;
-  /** จุดที่ต้องคงไว้ใต้เมาส์หลังซูม (พิกัดเนื้อหาที่ zoom=1) */
+  /** zoom ที่ตาเห็นตอนนี้ (layout × transform) */
+  const live = useRef(1);
+  const [liveLabel, setLiveLabel] = useState(1);
+  /** จุดยึดของท่าทางซูมปัจจุบัน: พิกัดใน content (px ที่ zoom ปัจจุบัน) + ตำแหน่งบนจอ */
+  const gesture = useRef<{ ox: number; oy: number; fx: number; fy: number } | null>(null);
+  const settleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const anchor = useRef<{ cx: number; cy: number; fx: number; fy: number } | null>(null);
 
+  const commit = useCallback(() => {
+    const el = contentRef.current;
+    const g = gesture.current;
+    gesture.current = null;
+    if (!el || !g) return;
+    el.style.transition = "none";
+    const z = zoomRef.current;
+    const nz = live.current;
+    if (Math.abs(nz - z) < 1e-4) {
+      el.style.transform = "";
+      return;
+    }
+    anchor.current = { cx: g.ox / z, cy: g.oy / z, fx: g.fx, fy: g.fy };
+    zoomRef.current = nz;
+    setZoom(nz);
+  }, [contentRef]);
+
   const zoomAt = useCallback(
-    (next: number, fx?: number, fy?: number) => {
+    (next: number, fx?: number, fy?: number, animate = false) => {
       const box = boxRef.current;
-      const z = zoomRef.current;
+      const el = contentRef.current;
+      if (!box || !el) return;
       const nz = clamp(next);
-      if (!box || Math.abs(nz - z) < 1e-4) return;
+      if (Math.abs(nz - live.current) < 1e-4 && !gesture.current) return;
       const px = fx ?? box.clientWidth / 2;
       const py = fy ?? box.clientHeight / 2;
-      anchor.current = { cx: (box.scrollLeft + px) / z, cy: (box.scrollTop + py) / z, fx: px, fy: py };
-      zoomRef.current = nz;
-      setZoom(nz);
+      if (!gesture.current) gesture.current = { ox: box.scrollLeft + px, oy: box.scrollTop + py, fx: px, fy: py };
+      live.current = nz;
+      setLiveLabel(nz);
+      const g = gesture.current;
+      el.style.transition = animate ? "transform 220ms cubic-bezier(.2,.7,.3,1)" : "none";
+      el.style.transformOrigin = `${g.ox}px ${g.oy}px`;
+      el.style.transform = `scale(${nz / zoomRef.current})`;
+      if (settleTimer.current) clearTimeout(settleTimer.current);
+      settleTimer.current = setTimeout(commit, animate ? 240 : SETTLE_MS);
     },
-    [boxRef],
+    [boxRef, contentRef, commit],
   );
 
-  // หลัง layout ขยายแล้ว เลื่อนให้จุดเดิมยังอยู่ใต้เมาส์/นิ้ว
+  // layout ขยายแล้ว: ล้าง transform + เลื่อนให้จุดเดิมยังอยู่ใต้เมาส์/นิ้ว (ก่อนเบราว์เซอร์วาด → ไม่กระโดด)
   useLayoutEffect(() => {
     const box = boxRef.current;
+    const el = contentRef.current;
     const a = anchor.current;
+    if (el) el.style.transform = "";
     if (!box || !a) return;
     anchor.current = null;
     box.scrollLeft = a.cx * zoom - a.fx;
     box.scrollTop = a.cy * zoom - a.fy;
-  }, [zoom, boxRef]);
+  }, [zoom, boxRef, contentRef]);
+
+  useEffect(() => () => {
+    if (settleTimer.current) clearTimeout(settleTimer.current);
+  }, []);
 
   useEffect(() => {
     const box = boxRef.current;
@@ -56,9 +95,11 @@ export function useWorldZoom(boxRef: RefObject<HTMLDivElement | null>) {
       if (e.shiftKey) return; // shift+ล้อ = เลื่อนซ้ายขวาตามปกติ
       e.preventDefault();
       const unit = e.deltaMode === 1 ? 16 : 1;
-      const k = e.ctrlKey ? 0.01 : 0.0016;
+      const k = e.ctrlKey ? 0.01 : 0.0012;
+      // จำกัดต่อครั้ง กันล้อเมาส์บางรุ่นส่ง delta ใหญ่จนซูมพรวด
+      const step = Math.max(-0.25, Math.min(0.25, -e.deltaY * unit * k));
       const [fx, fy] = local(e.clientX, e.clientY);
-      zoomAt(zoomRef.current * Math.exp(-e.deltaY * unit * k), fx, fy);
+      zoomAt(live.current * Math.exp(step), fx, fy);
     };
 
     // ---- ลากเมาส์เพื่อเลื่อน (คลิกปกติยังกดตุ๊กตาได้) ----
@@ -96,7 +137,7 @@ export function useWorldZoom(boxRef: RefObject<HTMLDivElement | null>) {
     let pinch: { d0: number; z0: number } | null = null;
     const dist = (t: TouchList) => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
     const onTouchStart = (e: TouchEvent) => {
-      if (e.touches.length === 2) pinch = { d0: dist(e.touches), z0: zoomRef.current };
+      if (e.touches.length === 2) pinch = { d0: dist(e.touches), z0: live.current };
     };
     const onTouchMove = (e: TouchEvent) => {
       if (!pinch || e.touches.length !== 2) return;
@@ -129,11 +170,14 @@ export function useWorldZoom(boxRef: RefObject<HTMLDivElement | null>) {
   }, [boxRef, zoomAt]);
 
   return {
+    /** zoom ของ layout (ใช้คำนวณขนาด) */
     zoom,
+    /** zoom ที่เห็นตอนนี้ (ใช้แสดง %) */
+    liveZoom: liveLabel,
     zoomRef,
     zoomAt,
-    zoomIn: () => zoomAt(zoomRef.current * 1.35),
-    zoomOut: () => zoomAt(zoomRef.current / 1.35),
-    reset: () => zoomAt(1),
+    zoomIn: () => zoomAt(live.current * 1.4, undefined, undefined, true),
+    zoomOut: () => zoomAt(live.current / 1.4, undefined, undefined, true),
+    reset: () => zoomAt(1, undefined, undefined, true),
   };
 }
