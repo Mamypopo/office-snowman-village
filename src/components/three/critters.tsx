@@ -1,0 +1,676 @@
+"use client";
+
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { RoundedBox } from "@react-three/drei";
+import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import * as THREE from "three";
+import { CLAY, glowTexture, SoftShadow } from "./soft";
+
+/**
+ * ของตกแต่งที่มีชีวิตในฉาก สไตล์ดินปั้น
+ *  - Person: คนตัวจิ๋วใส่หมวกไหมพรม (ยืนโบกมือ / นั่งเชียร์)
+ *  - Grandstand: อัฒจันทร์เชียร์ที่นั่งฝั่งเดียว มีหลังคา ป้ายเชียร์ ธงราว และคนดูทำ "คลื่นเชียร์"
+ *  - Dog: หมาดำเดินเล่นรอบลาน แวะดมพื้น กระดิกหาง เห่า "โฮ่ง!" และทิ้งรอยเท้าบนหิมะ
+ */
+
+type V3 = [number, number, number];
+
+function rng(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function snowMat(night: boolean) {
+  return {
+    color: night ? "#e2ebfb" : "#f4f9ff",
+    emissive: night ? "#7486c0" : "#dbeafe",
+    emissiveIntensity: night ? 0.55 : 0.4,
+    ...CLAY,
+  } as const;
+}
+
+function fontFamily() {
+  return getComputedStyle(document.body).getPropertyValue("--font-mitr").trim() || "sans-serif";
+}
+
+function useTextTex(w: number, h: number, draw: (g: CanvasRenderingContext2D, fam: string) => void, key: string) {
+  const tex = useMemo(() => {
+    const c = document.createElement("canvas");
+    c.width = w;
+    c.height = h;
+    draw(c.getContext("2d")!, fontFamily());
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => tex.dispose(), [tex]);
+  return tex;
+}
+
+/* ------------------------------------------------------------------ */
+/* คนตัวจิ๋ว                                                             */
+/* ------------------------------------------------------------------ */
+
+const JACKETS = ["#e86a78", "#5aae4c", "#f2c23a", "#6fa8e8", "#b58be0", "#f29a5c", "#4fb3a9"];
+const HATS = ["#d94a5c", "#3d8a4a", "#f4f1ea", "#3f6fb8", "#f2c23a"];
+const SKINS = ["#f6d2b4", "#e9b892", "#d29a72", "#f3c9a6"];
+
+export interface PersonLook {
+  jacket: string;
+  hat: string;
+  skin: string;
+}
+
+export function randomLook(r: () => number): PersonLook {
+  return {
+    jacket: JACKETS[Math.floor(r() * JACKETS.length)],
+    hat: HATS[Math.floor(r() * HATS.length)],
+    skin: SKINS[Math.floor(r() * SKINS.length)],
+  };
+}
+
+/**
+ * mode:
+ *  - "wave"  ยืนโบกมือ
+ *  - "cheer" นั่งเชียร์ (ใช้ jump() ภายนอกกำหนดจังหวะลุกขึ้นชูมือ)
+ *  - "idle"  ยืนเฉยๆ ขยับตัวเบาๆ
+ */
+export function Person({
+  position,
+  rotY = 0,
+  look,
+  mode = "idle",
+  phase = 0,
+  jump,
+  scale = 1,
+}: {
+  position: V3;
+  rotY?: number;
+  look: PersonLook;
+  mode?: "wave" | "cheer" | "idle";
+  phase?: number;
+  jump?: (t: number) => number;
+  scale?: number;
+}) {
+  const body = useRef<THREE.Group>(null);
+  const armL = useRef<THREE.Group>(null);
+  const armR = useRef<THREE.Group>(null);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime + phase;
+    const b = body.current;
+    if (!b) return;
+    if (mode === "cheer") {
+      const j = jump ? jump(clock.elapsedTime) : 0;
+      b.position.y = j * 0.35 + Math.abs(Math.sin(t * 3)) * 0.03;
+      const up = 0.4 + j * 2.4;
+      armL.current!.rotation.z = up;
+      armR.current!.rotation.z = -up;
+    } else if (mode === "wave") {
+      b.position.y = Math.abs(Math.sin(t * 2)) * 0.02;
+      armL.current!.rotation.z = 0.25;
+      armR.current!.rotation.z = -2.5 + Math.sin(t * 7) * 0.45;
+    } else {
+      b.rotation.z = Math.sin(t * 1.3) * 0.04;
+      armL.current!.rotation.z = 0.2;
+      armR.current!.rotation.z = -0.2;
+    }
+  });
+  return (
+    <group position={position} rotation={[0, rotY, 0]} scale={scale}>
+      <group ref={body}>
+        {/* ตัว (เสื้อกันหนาวตัวป่อง) */}
+        <mesh position={[0, 0.42, 0]} castShadow>
+          <capsuleGeometry args={[0.22, 0.3, 8, 16]} />
+          <meshStandardMaterial color={look.jacket} {...CLAY} />
+        </mesh>
+        {/* ผ้าพันคอ */}
+        <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
+          <torusGeometry args={[0.15, 0.06, 10, 20]} />
+          <meshStandardMaterial color={look.hat} {...CLAY} />
+        </mesh>
+        {/* หัว */}
+        <mesh position={[0, 0.92, 0]} castShadow>
+          <sphereGeometry args={[0.2, 20, 16]} />
+          <meshStandardMaterial color={look.skin} {...CLAY} />
+        </mesh>
+        {[-0.07, 0.07].map((x) => (
+          <mesh key={x} position={[x, 0.95, 0.18]}>
+            <sphereGeometry args={[0.025, 8, 8]} />
+            <meshStandardMaterial color="#2b2a35" {...CLAY} />
+          </mesh>
+        ))}
+        {[-0.11, 0.11].map((x) => (
+          <mesh key={x} position={[x, 0.88, 0.16]} scale={[1, 0.6, 0.4]}>
+            <sphereGeometry args={[0.035, 8, 8]} />
+            <meshStandardMaterial color="#f29aa6" {...CLAY} />
+          </mesh>
+        ))}
+        {/* หมวกไหมพรม + ปอมปอม */}
+        <mesh position={[0, 1.0, 0]} scale={[1.05, 0.75, 1.05]}>
+          <sphereGeometry args={[0.2, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+          <meshStandardMaterial color={look.hat} {...CLAY} />
+        </mesh>
+        <mesh position={[0, 1.17, 0]}>
+          <sphereGeometry args={[0.06, 12, 10]} />
+          <meshStandardMaterial color="#fbf7ef" {...CLAY} />
+        </mesh>
+        {/* แขน (หมุนรอบไหล่) */}
+        <group ref={armL} position={[-0.22, 0.62, 0]}>
+          <mesh position={[0, -0.16, 0]}>
+            <capsuleGeometry args={[0.065, 0.22, 6, 10]} />
+            <meshStandardMaterial color={look.jacket} {...CLAY} />
+          </mesh>
+        </group>
+        <group ref={armR} position={[0.22, 0.62, 0]}>
+          <mesh position={[0, -0.16, 0]}>
+            <capsuleGeometry args={[0.065, 0.22, 6, 10]} />
+            <meshStandardMaterial color={look.jacket} {...CLAY} />
+          </mesh>
+        </group>
+      </group>
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* อัฒจันทร์เชียร์ (ที่นั่งฝั่งเดียว)                                        */
+/* ------------------------------------------------------------------ */
+
+const ROWS = 6;
+const STEP_H = 0.55;
+const STEP_D = 0.9;
+const SEAT_GAP = 0.56;
+
+export function Grandstand({
+  position,
+  rotY = 0,
+  width = 10,
+  night,
+  seed,
+  banner,
+  colors,
+}: {
+  position: V3;
+  rotY?: number;
+  width?: number;
+  night: boolean;
+  seed: number;
+  banner: string;
+  colors: [string, string];
+}) {
+  const snow = snowMat(night);
+  const depth = ROWS * STEP_D;
+  const backH = ROWS * STEP_H + 2.4;
+
+  const seatGeo = useMemo(() => new RoundedBoxGeometry(0.44, 0.16, 0.42, 2, 0.06), []);
+  const backGeo = useMemo(() => new RoundedBoxGeometry(0.44, 0.34, 0.1, 2, 0.04), []);
+  const sideGeo = useMemo(() => {
+    // ผนังข้างทรงขั้นบันได (ด้านหน้าต่ำ ด้านหลังสูง)
+    const s = new THREE.Shape();
+    s.moveTo(0, 0);
+    s.lineTo(0.2, 0);
+    for (let i = 0; i < ROWS; i++) {
+      s.lineTo(0.2 + i * STEP_D, (i + 1) * STEP_H + 0.25);
+      s.lineTo(0.2 + (i + 1) * STEP_D, (i + 1) * STEP_H + 0.25);
+    }
+    s.lineTo(depth + 0.4, backH);
+    s.lineTo(depth + 0.8, backH);
+    s.lineTo(depth + 0.8, 0);
+    s.lineTo(0, 0);
+    return new THREE.ExtrudeGeometry(s, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.06, bevelSegments: 2 });
+  }, [depth, backH]);
+  useEffect(
+    () => () => {
+      seatGeo.dispose();
+      backGeo.dispose();
+      sideGeo.dispose();
+    },
+    [seatGeo, backGeo, sideGeo],
+  );
+
+  const { seats, fans, flags } = useMemo(() => {
+    const r = rng(seed);
+    const per = Math.floor((width - 0.8) / SEAT_GAP);
+    const x0 = -((per - 1) * SEAT_GAP) / 2;
+    const seats: { x: number; row: number; color: string }[] = [];
+    const fans: { x: number; row: number; look: PersonLook; phase: number }[] = [];
+    for (let row = 0; row < ROWS; row++) {
+      for (let k = 0; k < per; k++) {
+        const x = x0 + k * SEAT_GAP;
+        // ลายแถบเฉียงสองสีของทีม
+        seats.push({ x, row, color: Math.floor((k + row) / 3) % 2 ? colors[0] : colors[1] });
+        if (r() < 0.2 && fans.length < 16) fans.push({ x, row, look: randomLook(r), phase: r() * 10 });
+      }
+    }
+    const flags: { x: number; color: string }[] = [];
+    const flagCols = ["#e86a78", "#f2c23a", "#5aae4c", "#6fa8e8", "#fbf7ef"];
+    for (let x = -width / 2 + 0.3; x <= width / 2 - 0.2; x += 0.5) flags.push({ x, color: flagCols[flags.length % flagCols.length] });
+    return { seats, fans, flags };
+  }, [seed, width, colors]);
+
+  const bannerTex = useTextTex(
+    1024,
+    160,
+    (g, fam) => {
+      const grad = g.createLinearGradient(0, 0, 1024, 0);
+      grad.addColorStop(0, colors[0]);
+      grad.addColorStop(1, colors[1]);
+      g.fillStyle = grad;
+      g.beginPath();
+      g.roundRect(6, 6, 1012, 148, 40);
+      g.fill();
+      g.fillStyle = "#ffffff";
+      g.font = `800 92px ${fam}, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.shadowColor = "rgba(0,0,0,0.25)";
+      g.shadowBlur = 8;
+      g.fillText(banner, 512, 86);
+    },
+    banner + colors.join(),
+  );
+
+  /** คลื่นเชียร์: วิ่งจากซ้ายไปขวาทุก ~9 วินาที */
+  const jumpAt = (x: number) => (t: number) => {
+    const cycle = 9;
+    const front = (((t + seed) % cycle) / 3.2) * (width + 4) - width / 2 - 2;
+    const d = Math.abs(x - front);
+    return d < 1.2 ? Math.cos((d / 1.2) * (Math.PI / 2)) : 0;
+  };
+
+  const roofZ = -depth / 2 - 0.2;
+  const roofLen = depth + 1.6;
+
+  return (
+    <group position={position} rotation={[0, rotY, 0]}>
+      <SoftShadow position={[0.4, 0, -depth / 2]} size={[width * 1.5, depth * 1.9]} opacity={night ? 0.45 : 0.38} />
+
+      {/* ขั้นอัฒจันทร์ */}
+      {Array.from({ length: ROWS }, (_, i) => {
+        const h = (i + 1) * STEP_H;
+        return (
+          <RoundedBox key={i} args={[width, h, STEP_D + 0.02]} radius={0.08} smoothness={3} position={[0, h / 2, -i * STEP_D - STEP_D / 2]} castShadow receiveShadow>
+            <meshStandardMaterial color={i % 2 ? "#e4dfd6" : "#ebe7df"} {...CLAY} />
+          </RoundedBox>
+        );
+      })}
+      {/* หิมะเกาะขอบขั้น */}
+      {Array.from({ length: ROWS }, (_, i) => (
+        <RoundedBox key={i} args={[width + 0.05, 0.1, 0.22]} radius={0.05} smoothness={2} position={[0, (i + 1) * STEP_H + 0.03, -i * STEP_D - 0.1]}>
+          <meshStandardMaterial {...snow} />
+        </RoundedBox>
+      ))}
+
+      {/* ที่นั่งสีทีม */}
+      <instancedMesh
+        args={[seatGeo, undefined, seats.length]}
+        castShadow
+        ref={(m) => {
+          if (!m) return;
+          const o = new THREE.Object3D();
+          const c = new THREE.Color();
+          seats.forEach((s, i) => {
+            o.position.set(s.x, (s.row + 1) * STEP_H + 0.1, -s.row * STEP_D - 0.45);
+            o.updateMatrix();
+            m.setMatrixAt(i, o.matrix);
+            m.setColorAt(i, c.set(s.color));
+          });
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }}
+      >
+        <meshStandardMaterial {...CLAY} />
+      </instancedMesh>
+      <instancedMesh
+        args={[backGeo, undefined, seats.length]}
+        ref={(m) => {
+          if (!m) return;
+          const o = new THREE.Object3D();
+          const c = new THREE.Color();
+          seats.forEach((s, i) => {
+            o.position.set(s.x, (s.row + 1) * STEP_H + 0.3, -s.row * STEP_D - 0.68);
+            o.updateMatrix();
+            m.setMatrixAt(i, o.matrix);
+            m.setColorAt(i, c.set(s.color));
+          });
+          m.instanceMatrix.needsUpdate = true;
+          if (m.instanceColor) m.instanceColor.needsUpdate = true;
+        }}
+      >
+        <meshStandardMaterial {...CLAY} />
+      </instancedMesh>
+
+      {/* คนดูนั่งเชียร์ */}
+      {fans.map((f, i) => (
+        <Person
+          key={i}
+          position={[f.x, (f.row + 1) * STEP_H - 0.05, -f.row * STEP_D - 0.45]}
+          look={f.look}
+          mode="cheer"
+          phase={f.phase}
+          jump={jumpAt(f.x)}
+          scale={0.85}
+        />
+      ))}
+
+      {/* ผนังข้าง 2 ฝั่ง + ผนังหลัง */}
+      {[-1, 1].map((sd) => (
+        <mesh key={sd} geometry={sideGeo} position={[sd * (width / 2 + 0.15) - 0.15, 0, 0.2]} rotation={[0, Math.PI / 2, 0]} castShadow receiveShadow>
+          <meshStandardMaterial color={colors[0]} {...CLAY} />
+        </mesh>
+      ))}
+      <RoundedBox args={[width + 0.6, backH, 0.4]} radius={0.14} smoothness={3} position={[0, backH / 2, -depth - 0.35]} castShadow receiveShadow>
+        <meshStandardMaterial color="#efe9de" {...CLAY} />
+      </RoundedBox>
+
+      {/* หลังคายื่นจากผนังหลัง (cantilever) เอียงลงด้านหน้า */}
+      <group position={[0, backH + 0.1, roofZ]} rotation={[0.12, 0, 0]}>
+        <RoundedBox args={[width + 1.2, 0.3, roofLen]} radius={0.12} smoothness={3} castShadow receiveShadow>
+          <meshStandardMaterial color={colors[1]} {...CLAY} />
+        </RoundedBox>
+        <RoundedBox args={[width + 1.3, 0.4, roofLen + 0.1]} radius={0.2} smoothness={4} position={[0, 0.3, 0]} castShadow>
+          <meshStandardMaterial {...snow} />
+        </RoundedBox>
+        {/* ธงราวใต้ขอบหลังคา */}
+        {flags.map((f, i) => (
+          <mesh key={i} position={[f.x, -0.32, roofLen / 2 - 0.05]} rotation={[0, 0, Math.PI]} scale={[1, 1, 0.25]}>
+            <coneGeometry args={[0.16, 0.36, 3]} />
+            <meshStandardMaterial color={f.color} {...CLAY} />
+          </mesh>
+        ))}
+      </group>
+      {/* เสาค้ำคานหลังคาด้านหลัง */}
+      {[-width / 2 + 0.6, 0, width / 2 - 0.6].map((x) => (
+        <mesh key={x} position={[x, backH - 0.4, -depth + 0.4]} rotation={[-0.9, 0, 0]}>
+          <cylinderGeometry args={[0.07, 0.07, 1.6, 10]} />
+          <meshStandardMaterial color="#cfc8bb" {...CLAY} />
+        </mesh>
+      ))}
+
+      {/* ราวกันตกด้านหน้า + ป้ายเชียร์ */}
+      <RoundedBox args={[width - 0.2, 0.1, 0.1]} radius={0.04} smoothness={2} position={[0, 1.15, 0.12]}>
+        <meshStandardMaterial color="#cfc8bb" {...CLAY} />
+      </RoundedBox>
+      {[-width / 2 + 0.3, -width / 4, 0, width / 4, width / 2 - 0.3].map((x) => (
+        <mesh key={x} position={[x, 0.6, 0.12]}>
+          <cylinderGeometry args={[0.05, 0.05, 1.1, 8]} />
+          <meshStandardMaterial color="#cfc8bb" {...CLAY} />
+        </mesh>
+      ))}
+      <mesh position={[0, 0.62, 0.2]}>
+        <planeGeometry args={[Math.min(width - 1, 7), (Math.min(width - 1, 7) * 160) / 1024]} />
+        <meshStandardMaterial map={bannerTex} transparent {...CLAY} emissive="#ffffff" emissiveMap={bannerTex} emissiveIntensity={night ? 0.35 : 0} />
+      </mesh>
+
+      {/* เสาไฟสนามมุมหลัง (เปิดตอนกลางคืน) */}
+      {[-1, 1].map((sd) => (
+        <group key={sd} position={[sd * (width / 2 + 0.6), 0, -depth - 0.4]}>
+          <mesh position={[0, (backH + 2.2) / 2, 0]} castShadow>
+            <cylinderGeometry args={[0.1, 0.13, backH + 2.2, 10]} />
+            <meshStandardMaterial color="#9aa0ad" {...CLAY} />
+          </mesh>
+          <RoundedBox args={[0.9, 0.5, 0.25]} radius={0.08} smoothness={2} position={[0, backH + 2.2, 0.15]} rotation={[0.4, 0, 0]}>
+            <meshStandardMaterial color={night ? "#fff6dc" : "#dfe4ee"} emissive={night ? "#fff1c8" : "#000000"} emissiveIntensity={night ? 1.4 : 0} {...CLAY} />
+          </RoundedBox>
+          {night && (
+            <sprite position={[0, backH + 2.2, 0.5]} scale={[2.6, 2.6, 1]}>
+              <spriteMaterial map={glowTexture()} color="#fff1c8" transparent opacity={0.7} depthWrite={false} blending={THREE.AdditiveBlending} />
+            </sprite>
+          )}
+        </group>
+      ))}
+      {night && <pointLight position={[0, backH + 1.5, 2]} color="#fff1d6" intensity={14} distance={12} decay={1.6} />}
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* หมาดำเดินเล่น                                                         */
+/* ------------------------------------------------------------------ */
+
+const PRINTS = 48;
+const DOG_SPEED = 1.5;
+
+export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }) {
+  const curve = useMemo(() => new THREE.CatmullRomCurve3(route, true, "centripetal", 0.5), [route]);
+  const length = useMemo(() => curve.getLength(), [curve]);
+
+  const root = useRef<THREE.Group>(null);
+  const body = useRef<THREE.Group>(null);
+  const head = useRef<THREE.Group>(null);
+  const tail = useRef<THREE.Group>(null);
+  const legs = useRef<(THREE.Group | null)[]>([]);
+  const bark = useRef<THREE.Sprite>(null);
+  const prints = useRef<THREE.InstancedMesh>(null);
+
+  const st = useRef({
+    u: 0,
+    walk: 0,
+    mode: "walk" as "walk" | "sniff" | "bark",
+    until: 6,
+    lastPrint: 0,
+    printIdx: 0,
+    side: 1,
+    born: new Float32Array(PRINTS).fill(-99),
+    pos: Array.from({ length: PRINTS }, () => new THREE.Vector3()),
+    rot: new Float32Array(PRINTS),
+    rand: rng(1234),
+  });
+
+  const barkTex = useTextTex(
+    256,
+    160,
+    (g, fam) => {
+      g.fillStyle = "#ffffff";
+      g.strokeStyle = "#2b2a35";
+      g.lineWidth = 8;
+      g.beginPath();
+      g.roundRect(10, 10, 236, 110, 50);
+      g.moveTo(70, 116);
+      g.lineTo(52, 150);
+      g.lineTo(104, 118);
+      g.fill();
+      g.stroke();
+      g.fillStyle = "#ffffff";
+      g.fillRect(64, 108, 44, 10);
+      g.fillStyle = "#2b2a35";
+      g.font = `800 64px ${fam}, sans-serif`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      g.fillText("โฮ่ง!", 128, 68);
+    },
+    "bark",
+  );
+
+  const tmp = useMemo(() => ({ o: new THREE.Object3D(), p: new THREE.Vector3(), tan: new THREE.Vector3() }), []);
+
+  useFrame(({ clock }, dt) => {
+    const s = st.current;
+    const t = clock.elapsedTime;
+    const d = Math.min(dt, 0.05);
+    const r = root.current;
+    if (!r) return;
+
+    // สลับโหมด: เดิน ↔ หยุดดมพื้น / หยุดเห่า
+    if (t > s.until) {
+      if (s.mode === "walk") {
+        s.mode = s.rand() < 0.55 ? "sniff" : "bark";
+        s.until = t + (s.mode === "bark" ? 2.2 : 2.6);
+      } else {
+        s.mode = "walk";
+        s.until = t + 7 + s.rand() * 8;
+      }
+    }
+    const walking = s.mode === "walk";
+    if (walking) {
+      s.u = (s.u + (DOG_SPEED * d) / length) % 1;
+      s.walk += d * 11;
+    }
+
+    curve.getPointAt(s.u, tmp.p);
+    curve.getTangentAt(s.u, tmp.tan);
+    r.position.set(tmp.p.x, 0, tmp.p.z);
+    const yaw = Math.atan2(tmp.tan.x, tmp.tan.z);
+    // หันตัวแบบนุ่มๆ
+    let dy = yaw - r.rotation.y;
+    dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+    r.rotation.y += dy * Math.min(1, d * 8);
+
+    const sw = walking ? Math.sin(s.walk) * 0.6 : 0;
+    const L = legs.current;
+    if (L[0]) L[0].rotation.x = sw;
+    if (L[3]) L[3].rotation.x = sw;
+    if (L[1]) L[1].rotation.x = -sw;
+    if (L[2]) L[2].rotation.x = -sw;
+    if (body.current) body.current.position.y = walking ? Math.abs(Math.sin(s.walk)) * 0.04 : 0;
+    if (head.current) {
+      head.current.rotation.x = s.mode === "sniff" ? 0.55 + Math.sin(t * 14) * 0.06 : s.mode === "bark" ? -0.25 + Math.max(0, Math.sin(t * 9)) * -0.15 : Math.sin(s.walk * 0.5) * 0.05;
+      head.current.rotation.z = s.mode === "bark" ? Math.sin(t * 3) * 0.12 : 0;
+    }
+    if (tail.current) tail.current.rotation.y = Math.sin(t * (walking ? 8 : 16)) * (walking ? 0.35 : 0.6);
+
+    // ฟองคำพูด "โฮ่ง!"
+    const b = bark.current;
+    if (b) {
+      const on = s.mode === "bark";
+      const k = on ? 1 + Math.max(0, Math.sin(t * 9)) * 0.15 : 0;
+      b.scale.lerp(tmp.p.set(2.1 * k, 1.31 * k, 1), Math.min(1, d * 14));
+      b.visible = b.scale.x > 0.02;
+    }
+
+    // รอยเท้าบนหิมะ (ค่อยๆ จางหาย)
+    const pm = prints.current;
+    if (pm) {
+      if (walking && s.walk - s.lastPrint > Math.PI) {
+        s.lastPrint = s.walk;
+        s.side = -s.side;
+        const i = s.printIdx;
+        s.printIdx = (i + 1) % PRINTS;
+        const side = new THREE.Vector3(Math.cos(r.rotation.y), 0, -Math.sin(r.rotation.y)).multiplyScalar(0.09 * s.side);
+        s.pos[i].set(r.position.x + side.x, 0.035, r.position.z + side.z);
+        s.rot[i] = r.rotation.y;
+        s.born[i] = t;
+      }
+      for (let i = 0; i < PRINTS; i++) {
+        const age = t - s.born[i];
+        const k = age < 0 || age > 9 ? 0 : 1 - age / 9;
+        tmp.o.position.copy(s.pos[i]);
+        tmp.o.rotation.set(-Math.PI / 2, 0, s.rot[i]);
+        tmp.o.scale.setScalar(k);
+        tmp.o.updateMatrix();
+        pm.setMatrixAt(i, tmp.o.matrix);
+      }
+      pm.instanceMatrix.needsUpdate = true;
+    }
+  });
+
+  const fur = "#24242b";
+  const furMat = <meshStandardMaterial color={fur} emissive={night ? "#20253f" : "#000000"} emissiveIntensity={night ? 0.6 : 0} {...CLAY} roughness={0.85} />;
+
+  return (
+    <>
+      <instancedMesh ref={prints} args={[undefined, undefined, PRINTS]} renderOrder={2}>
+        <circleGeometry args={[0.07, 10]} />
+        <meshBasicMaterial color={night ? "#5a6aa8" : "#b8c6e6"} transparent opacity={0.75} depthWrite={false} toneMapped={false} />
+      </instancedMesh>
+
+      <group ref={root} scale={1.25}>
+        <SoftShadow position={[0, 0, 0]} size={[0.9, 1.2]} opacity={0.4} />
+        <group ref={body}>
+          {/* ลำตัว (หันไปทาง +z) */}
+          <mesh position={[0, 0.42, 0]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+            <capsuleGeometry args={[0.2, 0.42, 8, 16]} />
+            {furMat}
+          </mesh>
+          {/* ขา: หน้าซ้าย หน้าขวา หลังซ้าย หลังขวา */}
+          {(
+            [
+              [-0.12, 0.2],
+              [0.12, 0.2],
+              [-0.12, -0.22],
+              [0.12, -0.22],
+            ] as const
+          ).map(([x, z], i) => (
+            <group
+              key={i}
+              position={[x, 0.36, z]}
+              ref={(g) => {
+                legs.current[i] = g;
+              }}
+            >
+              <mesh position={[0, -0.18, 0]} castShadow>
+                <capsuleGeometry args={[0.065, 0.22, 6, 10]} />
+                {furMat}
+              </mesh>
+            </group>
+          ))}
+          {/* หาง */}
+          <group ref={tail} position={[0, 0.5, -0.36]} rotation={[-0.8, 0, 0]}>
+            <mesh position={[0, 0, -0.14]} rotation={[Math.PI / 2, 0, 0]}>
+              <capsuleGeometry args={[0.045, 0.22, 6, 10]} />
+              {furMat}
+            </mesh>
+          </group>
+          {/* ผ้าพันคอแดงลายคริสต์มาส */}
+          <mesh position={[0, 0.56, 0.3]} rotation={[1.1, 0, 0]}>
+            <torusGeometry args={[0.15, 0.05, 10, 22]} />
+            <meshStandardMaterial color="#e04a5c" {...CLAY} />
+          </mesh>
+          <mesh position={[0, 0.47, 0.42]}>
+            <sphereGeometry args={[0.04, 10, 8]} />
+            <meshStandardMaterial color="#f2c23a" metalness={0.3} roughness={0.5} />
+          </mesh>
+          {/* หัว */}
+          <group ref={head} position={[0, 0.66, 0.36]}>
+            <mesh castShadow>
+              <sphereGeometry args={[0.19, 20, 16]} />
+              {furMat}
+            </mesh>
+            <mesh position={[0, -0.05, 0.16]} scale={[0.8, 0.7, 1]}>
+              <sphereGeometry args={[0.11, 16, 12]} />
+              {furMat}
+            </mesh>
+            <mesh position={[0, -0.02, 0.27]}>
+              <sphereGeometry args={[0.035, 10, 8]} />
+              <meshStandardMaterial color="#0e0e12" roughness={0.35} />
+            </mesh>
+            {[-0.075, 0.075].map((x) => (
+              <group key={x}>
+                <mesh position={[x, 0.05, 0.16]}>
+                  <sphereGeometry args={[0.03, 10, 8]} />
+                  <meshStandardMaterial color="#f7f3e8" {...CLAY} />
+                </mesh>
+                <mesh position={[x, 0.05, 0.185]}>
+                  <sphereGeometry args={[0.018, 8, 8]} />
+                  <meshStandardMaterial color="#121218" roughness={0.3} />
+                </mesh>
+              </group>
+            ))}
+            {/* หูตก */}
+            {[-1, 1].map((sd) => (
+              <mesh key={sd} position={[sd * 0.16, -0.02, -0.02]} rotation={[0, 0, sd * 0.35]} scale={[0.45, 1, 0.75]}>
+                <sphereGeometry args={[0.12, 12, 10]} />
+                {furMat}
+              </mesh>
+            ))}
+            {/* ลิ้นตอนเห่า/หอบ */}
+            <mesh position={[0, -0.12, 0.2]} rotation={[0.5, 0, 0]} scale={[0.6, 0.25, 1]}>
+              <sphereGeometry args={[0.06, 10, 8]} />
+              <meshStandardMaterial color="#f28a9a" {...CLAY} />
+            </mesh>
+          </group>
+        </group>
+        <sprite ref={bark} position={[0.5, 1.6, 0.3]} scale={[0, 0, 1]} visible={false}>
+          <spriteMaterial map={barkTex} transparent depthWrite={false} toneMapped={false} />
+        </sprite>
+      </group>
+    </>
+  );
+}

@@ -6,6 +6,7 @@ import { ContactShadows, Instance, Instances, RoundedBox, Stars } from "@react-t
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { candyTexture, CLAY, glowTexture, snowTextures, SoftShadow, warmPoolTexture, windowTexture } from "./three/soft";
+import { Dog, Grandstand, Person, randomLook } from "./three/critters";
 
 /**
  * ฉากหมู่บ้านหิมะ 3D เต็มจอ สไตล์ดินปั้น / ของเล่นจิ๋ว (Cozy Claymorphism / Miniature Toy Diorama)
@@ -433,248 +434,6 @@ function StringLights({ points, night }: { points: { p: THREE.Vector3; color: st
   );
 }
 
-function Sign({ text, night, position, width }: { text: string; night: boolean; position: V3; width: number }) {
-  const tex = useMemo(() => {
-    const c = document.createElement("canvas");
-    c.width = 2048;
-    c.height = 384;
-    const g = c.getContext("2d")!;
-    const fam = getComputedStyle(document.body).getPropertyValue("--font-mitr").trim() || "sans-serif";
-    const spaced = text.split("").join(String.fromCharCode(8202));
-    // ย่อขนาดตัวอักษรให้พอดีความกว้างป้าย (ชื่อยาวก็ไม่ล้น)
-    let px = 240;
-    g.font = `700 ${px}px ${fam}, sans-serif`;
-    const w = g.measureText(spaced).width;
-    if (w > 1900) px = Math.floor((px * 1900) / w);
-    g.font = `700 ${px}px ${fam}, sans-serif`;
-    g.textAlign = "center";
-    g.textBaseline = "middle";
-    g.shadowColor = night ? "rgba(255,190,120,0.95)" : "rgba(120,110,160,0.25)";
-    g.shadowBlur = night ? 30 : 10;
-    g.fillStyle = night ? "#ffe3b8" : "#6a6596";
-    g.fillText(spaced, 1024, 200);
-    const t = new THREE.CanvasTexture(c);
-    t.colorSpace = THREE.SRGBColorSpace;
-    t.anisotropy = 4;
-    return t;
-  }, [text, night]);
-  useEffect(() => () => tex.dispose(), [tex]);
-  return (
-    <mesh position={position}>
-      <planeGeometry args={[width, width * 0.1875]} />
-      <meshBasicMaterial map={tex} transparent toneMapped={false} />
-    </mesh>
-  );
-}
-
-interface BuildingProps {
-  position: V3;
-  W: number;
-  H: number;
-  D: number;
-  wall: string;
-  trim: string;
-  night: boolean;
-  seed: number;
-  entrance?: boolean;
-  sign?: string;
-}
-
-function Building({ position, W, H, D, wall, trim, night, seed, entrance, sign }: BuildingProps) {
-  const geo = useMemo(
-    () => ({
-      frame: new RoundedBoxGeometry(1.08, 1.0, 0.22, 3, 0.1),
-      glass: new RoundedBoxGeometry(0.84, 0.76, 0.2, 3, 0.09),
-      sill: new RoundedBoxGeometry(1.22, 0.2, 0.36, 3, 0.09),
-    }),
-    [],
-  );
-
-  const { windows, lights, lumps, drips } = useMemo(() => {
-    const rand = rng(seed);
-    const win: { pos: V3; rotY: number; lit: boolean }[] = [];
-    const topLimit = H - (sign ? 2.0 : 1.0);
-    const floors: number[] = [];
-    for (let y = 1.8; y + 0.8 < topLimit; y += 1.45) floors.push(y);
-    const step = 1.6;
-    const cols = Math.max(1, Math.floor((W - 1.4) / step));
-    const xStart = -((cols - 1) * step) / 2;
-    const depthCols = Math.max(1, Math.floor((D - 1.4) / step));
-    const zStart = -((depthCols - 1) * step) / 2;
-    for (const y of floors) {
-      for (let c = 0; c < cols; c++) {
-        const x = xStart + c * step;
-        if (entrance && y < 2 && Math.abs(x + 0.4) < 2.1) continue;
-        win.push({ pos: [x, y, D / 2], rotY: 0, lit: rand() > 0.3 });
-      }
-      for (let c = 0; c < depthCols; c++) win.push({ pos: [W / 2, y, zStart + c * step], rotY: Math.PI / 2, lit: rand() > 0.38 });
-    }
-
-    const li: { p: THREE.Vector3; color: string; phase: number }[] = [];
-    const y0 = H - 0.35;
-    const addString = (a: [number, number], b: [number, number], seg: number, per: number) => {
-      const n = seg * per;
-      for (let i = 0; i <= n; i++) {
-        const t = i / n;
-        const sag = Math.sin(((i % per) / per) * Math.PI) * 0.32;
-        li.push({
-          p: new THREE.Vector3(a[0] + (b[0] - a[0]) * t, y0 - sag, a[1] + (b[1] - a[1]) * t),
-          color: LIGHT_COLORS[i % LIGHT_COLORS.length],
-          phase: rand() * Math.PI * 2,
-        });
-      }
-    };
-    addString([-W / 2 + 0.3, D / 2 + 0.18], [W / 2 - 0.1, D / 2 + 0.18], Math.round(W / 1.6), 4);
-    addString([W / 2 + 0.18, D / 2 - 0.1], [W / 2 + 0.18, -D / 2 + 0.3], Math.round(D / 1.6), 4);
-
-    const lu: { pos: V3; s: number }[] = [];
-    const ring = (n: number, from: [number, number], to: [number, number]) => {
-      for (let i = 0; i < n; i++) {
-        const t = (i + 0.5) / n;
-        lu.push({ pos: [from[0] + (to[0] - from[0]) * t, H + 0.55, from[1] + (to[1] - from[1]) * t], s: 0.5 + rand() * 0.22 });
-      }
-    };
-    const ex = W / 2 + 0.15;
-    const ez = D / 2 + 0.15;
-    ring(Math.round(W / 0.8), [-ex, ez], [ex, ez]);
-    ring(Math.round(D / 0.8), [ex, ez], [ex, -ez]);
-    ring(Math.round(W / 0.8), [ex, -ez], [-ex, -ez]);
-    ring(Math.round(D / 0.8), [-ex, -ez], [-ex, ez]);
-
-    const dr: { pos: V3; h: number; rotY: number }[] = [];
-    for (let x = -W / 2 + 0.6; x < W / 2 - 0.3; x += 0.9 + rand() * 1.1) dr.push({ pos: [x, H, D / 2 + 0.28], h: 0.25 + rand() * 0.45, rotY: 0 });
-    for (let z = D / 2 - 0.6; z > -D / 2 + 0.3; z -= 0.9 + rand() * 1.1) dr.push({ pos: [W / 2 + 0.28, H, z], h: 0.25 + rand() * 0.45, rotY: Math.PI / 2 });
-
-    return { windows: win, lights: li, lumps: lu, drips: dr };
-  }, [W, H, D, seed, entrance, sign]);
-
-  const lit = windows.filter((w) => night && w.lit);
-  const unlit = windows.filter((w) => !night || !w.lit);
-  const glassOff = night ? windowTexture("off") : windowTexture("day");
-  const snow = snowMat(night);
-  const inset = (w: { pos: V3; rotY: number }, d: number): V3 => [w.pos[0] + (w.rotY ? d : 0), w.pos[1], w.pos[2] + (w.rotY ? 0 : d)];
-
-  return (
-    <group position={position}>
-      <SoftShadow position={[0.6, 0, 0.6]} size={[W * 1.55, D * 1.75]} opacity={night ? 0.5 : 0.42} />
-
-      <RoundedBox args={[W, H, D]} radius={0.85} smoothness={6} position={[0, H / 2, 0]} castShadow receiveShadow>
-        <meshStandardMaterial color={wall} {...CLAY} />
-      </RoundedBox>
-      <RoundedBox args={[W + 0.35, 0.7, D + 0.35]} radius={0.3} smoothness={4} position={[0, 0.35, 0]} receiveShadow>
-        <meshStandardMaterial color={trim} {...CLAY} />
-      </RoundedBox>
-
-      <Instances limit={windows.length} geometry={geo.frame} castShadow receiveShadow>
-        <meshStandardMaterial color={trim} {...CLAY} />
-        {windows.map((w, i) => (
-          <Instance key={i} position={w.pos} rotation={[0, w.rotY, 0]} />
-        ))}
-      </Instances>
-      <Instances limit={windows.length} geometry={geo.glass}>
-        <meshStandardMaterial map={glassOff} {...CLAY} roughness={0.75} />
-        {unlit.map((w, i) => (
-          <Instance key={i} position={inset(w, 0.04)} rotation={[0, w.rotY, 0]} />
-        ))}
-      </Instances>
-      {night && (
-        <>
-          <Instances limit={windows.length} geometry={geo.glass}>
-            <meshBasicMaterial map={windowTexture("warm")} toneMapped={false} />
-            {lit.map((w, i) => (
-              <Instance key={i} position={inset(w, 0.04)} rotation={[0, w.rotY, 0]} />
-            ))}
-          </Instances>
-          <Instances limit={windows.length}>
-            <planeGeometry args={[2.1, 1.9]} />
-            <meshBasicMaterial map={glowTexture()} color="#ffb066" transparent opacity={0.35} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-            {lit.map((w, i) => (
-              <Instance key={i} position={inset(w, 0.2)} rotation={[0, w.rotY, 0]} />
-            ))}
-          </Instances>
-        </>
-      )}
-      <Instances limit={windows.length} geometry={geo.sill} castShadow>
-        <meshStandardMaterial {...snow} />
-        {windows.map((w, i) => {
-          const off = 0.16;
-          const p: V3 = w.rotY === 0 ? [w.pos[0], w.pos[1] - 0.56, w.pos[2] + off] : [w.pos[0] + off, w.pos[1] - 0.56, w.pos[2]];
-          return <Instance key={i} position={p} rotation={[0, w.rotY, 0]} />;
-        })}
-      </Instances>
-
-      {/* หลังคาหิมะฟูหนาแบบมาร์ชเมลโลว์ */}
-      <RoundedBox args={[W + 0.6, 1.0, D + 0.6]} radius={0.48} smoothness={6} position={[0, H + 0.25, 0]} castShadow receiveShadow>
-        <meshStandardMaterial {...snow} />
-      </RoundedBox>
-      <RoundedBox args={[W - 1.2, 0.7, D - 1.2]} radius={0.34} smoothness={6} position={[0, H + 0.75, 0]} castShadow>
-        <meshStandardMaterial {...snow} />
-      </RoundedBox>
-      <Instances limit={lumps.length} castShadow>
-        <sphereGeometry args={[1, 24, 18]} />
-        <meshStandardMaterial {...snow} />
-        {lumps.map((l, i) => (
-          <Instance key={i} position={l.pos} scale={[l.s * 1.25, l.s * 0.85, l.s * 1.15]} />
-        ))}
-      </Instances>
-      <Instances limit={drips.length}>
-        <capsuleGeometry args={[0.16, 1, 6, 12]} />
-        <meshStandardMaterial {...snow} />
-        {drips.map((d, i) => (
-          <Instance key={i} position={[d.pos[0], d.pos[1] - d.h / 2, d.pos[2]]} scale={[1, d.h, 1]} rotation={[0, d.rotY, 0]} />
-        ))}
-      </Instances>
-
-      <StringLights points={lights} night={night} />
-      {sign && <Sign text={sign} night={night} position={[0, H - 1.1, D / 2 + 0.02]} width={W - 2.2} />}
-
-      {/* เนินหิมะพอกรอบฐานตึก */}
-      <Mound position={[-W / 2 + 0.2, 0, D / 2 + 0.3]} s={1.0} night={night} />
-      <Mound position={[W / 2 - 0.2, 0, D / 2 + 0.4]} s={1.15} night={night} />
-      <Mound position={[W / 2 + 0.5, 0, -D / 4]} s={0.95} night={night} stretch={1.3} />
-
-      {entrance && (
-        <group position={[-0.4, 0, D / 2]}>
-          <RoundedBox args={[2.7, 1.9, 0.3]} radius={0.14} smoothness={4} position={[0, 1.0, 0.05]}>
-            {night ? (
-              <meshBasicMaterial map={windowTexture("warm")} toneMapped={false} />
-            ) : (
-              <meshStandardMaterial map={windowTexture("day")} {...CLAY} roughness={0.75} />
-            )}
-          </RoundedBox>
-          <RoundedBox args={[0.12, 1.9, 0.1]} radius={0.05} smoothness={2} position={[0, 1.0, 0.22]}>
-            <meshStandardMaterial color={trim} {...CLAY} />
-          </RoundedBox>
-          <RoundedBox args={[3.6, 0.36, 1.3]} radius={0.17} smoothness={4} position={[0, 2.15, 0.62]} castShadow>
-            <meshStandardMaterial color="#e86a78" {...CLAY} />
-          </RoundedBox>
-          <RoundedBox args={[3.5, 0.34, 1.2]} radius={0.16} smoothness={4} position={[0, 2.43, 0.62]} castShadow>
-            <meshStandardMaterial {...snow} />
-          </RoundedBox>
-          <mesh position={[0, 3.15, 0.2]} castShadow>
-            <torusGeometry args={[0.38, 0.17, 16, 36]} />
-            <meshStandardMaterial color="#5fae86" {...CLAY} />
-          </mesh>
-          <mesh position={[0, 2.78, 0.34]}>
-            <sphereGeometry args={[0.14, 18, 14]} />
-            <meshStandardMaterial color="#ec6a7a" {...CLAY} />
-          </mesh>
-          <LightPool position={[0, 0, 1.6]} size={7} night={night} strength={1.1} />
-          {night && (
-            <>
-              <pointLight position={[0, 1.3, 1.8]} color={WARM} intensity={16} distance={10} decay={2} />
-              <mesh position={[0, 1.0, 0.3]}>
-                <planeGeometry args={[5, 3.6]} />
-                <meshBasicMaterial map={glowTexture()} color="#ffb066" transparent opacity={0.45} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
-              </mesh>
-            </>
-          )}
-        </group>
-      )}
-    </group>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* ตึก SEMed (อาชีวเวชศาสตร์ไทย) ปั้นแบบดินน้ำมันจากภาพ render จริง        */
 /*  - ชั้นล่างเปิดโล่ง 2 ชั้น เสาขาว + โถงกระจก + กรอบประตูสีเหลือง          */
@@ -1090,6 +849,58 @@ function SemedBuilding({ night }: { night: boolean }) {
         ))}
       </group>
 
+      {/* เครื่องแอร์ + ถังน้ำบนดาดฟ้า (หิมะคลุม) */}
+      {(
+        [
+          [-4.2, -2.2, 1.4, 0.9, 1.0],
+          [-2.4, -2.4, 1.2, 0.8, 0.9],
+          [3.6, -1.6, 1.6, 1.3, 1.2],
+        ] as const
+      ).map(([x, z, w, h, d], i) => (
+        <group key={i} position={[x, H + 0.55, z]}>
+          <RoundedBox args={[w, h, d]} radius={0.12} smoothness={3} position={[0, h / 2, 0]} castShadow>
+            <meshStandardMaterial color={i === 2 ? "#cfd6df" : "#bfc4cc"} {...CLAY} />
+          </RoundedBox>
+          <RoundedBox args={[w + 0.15, 0.22, d + 0.15]} radius={0.11} smoothness={3} position={[0, h + 0.08, 0]}>
+            <meshStandardMaterial {...snow} />
+          </RoundedBox>
+        </group>
+      ))}
+
+      {/* แถบพื้นแต่ละชั้นด้านข้างตึก */}
+      {[4.05, 5.8, 7.4, 9.0].map((y) => (
+        <RoundedBox key={y} args={[0.14, 0.14, 6.3]} radius={0.05} smoothness={2} position={[W / 2 + 0.04, y, FRONT - 3.2]}>
+          <meshStandardMaterial color={SEMED.frame} {...CLAY} />
+        </RoundedBox>
+      ))}
+
+      {/* ต้นไม้กระถางทรงกรวยผูกโบว์ ขนาบประตู */}
+      {[-2.0, 1.4].map((x) => (
+        <group key={x} position={[x, 0.4, FRONT + 1.0]}>
+          <mesh position={[0, 0.25, 0]} castShadow>
+            <cylinderGeometry args={[0.32, 0.25, 0.5, 20]} />
+            <meshStandardMaterial color="#c9866a" {...CLAY} />
+          </mesh>
+          <mesh position={[0, 1.05, 0]} castShadow>
+            <coneGeometry args={[0.42, 1.2, 20]} />
+            <meshStandardMaterial color={night ? "#3f6f4c" : SEMED.shrub} {...CLAY} />
+          </mesh>
+          <mesh position={[0, 1.5, 0]} scale={[1, 0.5, 1]}>
+            <sphereGeometry args={[0.2, 14, 10]} />
+            <meshStandardMaterial {...snow} />
+          </mesh>
+          <mesh position={[0, 0.58, 0.3]} rotation={[0, 0, Math.PI / 4]} scale={[1, 1, 0.5]}>
+            <boxGeometry args={[0.16, 0.16, 0.16]} />
+            <meshStandardMaterial color="#e04a5c" {...CLAY} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* พนักงานตัวจิ๋วหน้าตึก */}
+      <Person position={[-4.4, 0.4, 3.6]} rotY={0.5} look={{ jacket: "#6fa8e8", hat: "#d94a5c", skin: "#f3c9a6" }} mode="wave" />
+      <Person position={[-3.7, 0.4, 3.9]} rotY={-0.6} look={{ jacket: "#f2c23a", hat: "#3d8a4a", skin: "#e9b892" }} mode="idle" phase={1.3} />
+      <Person position={[2.9, 0.4, 4.6]} rotY={0.2} look={randomLook(rng(5))} mode="idle" phase={2.1} />
+
       {/* ไฟส่องหน้าประตู */}
       <LightPool position={[-0.3, 0, 5.8]} size={7} night={night} strength={1.1} />
       {night && <pointLight position={[-0.3, 1.6, 4.4]} color={WARM} intensity={16} distance={10} decay={2} />}
@@ -1217,7 +1028,25 @@ function Courtyard({ tree, front, night }: { tree: THREE.Vector3; front: THREE.V
       if (Math.abs(x) < 9 && z < 6) continue; // ไม่ชนตึก
       mounds.push({ p: [x, 0, z], s: edge ? 1.1 + r() * 1.3 : 0.55 + r() * 0.8, stretch: 1.3 + r() * 0.8 });
     }
-    return { stones, lamps, canes, mounds };
+    // เส้นทางหมาเดินเล่น: วงรีรอบลานต้นไม้ แล้วดันจุดที่ชนเสาไฟ/ลูกกวาด/ต้นไม้ออก
+    const obstacles = [...lamps.map((p) => ({ p, r: 1.2 })), ...canes.map((c) => ({ p: c.p, r: 1.0 }))];
+    const dogRoute: THREE.Vector3[] = [];
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2;
+      const q = new THREE.Vector3(tree.x + Math.cos(a) * 8.5, 0, tree.z - 0.6 + Math.sin(a) * 5.4);
+      for (let it = 0; it < 4; it++) {
+        for (const o of obstacles) {
+          const dx = q.x - o.p[0], dz = q.z - o.p[2];
+          const dd = Math.hypot(dx, dz);
+          if (dd < o.r && dd > 1e-3) q.set(o.p[0] + (dx / dd) * o.r, 0, o.p[2] + (dz / dd) * o.r);
+        }
+        const dt = q.distanceTo(new THREE.Vector3(tree.x, 0, tree.z));
+        if (dt < PLAZA_R + 1.6) q.sub(tree).setY(0).setLength(PLAZA_R + 1.6).add(new THREE.Vector3(tree.x, 0, tree.z));
+        q.z = Math.max(q.z, 7.9);
+      }
+      dogRoute.push(q);
+    }
+    return { stones, lamps, canes, mounds, dogRoute };
   }, [tree, front]);
 
   return (
@@ -1242,6 +1071,8 @@ function Courtyard({ tree, front, night }: { tree: THREE.Vector3; front: THREE.V
       {layout.mounds.map((m, i) => (
         <Mound key={i} position={m.p} s={m.s} night={night} stretch={m.stretch} />
       ))}
+
+      <Dog route={layout.dogRoute} night={night} />
 
       {/* รั้วไม้เตี้ยๆ สองข้างหน้าตึก */}
       <Fence from={[-8.2, 0, 6.6]} to={[-2.6, 0, 6.6]} night={night} />
@@ -1312,13 +1143,12 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
         </mesh>
       ))}
 
-      <Building position={[-19, 0, -9]} W={9} H={7.5} D={6} wall="#dfe6f6" trim="#f5f3fb" night={night} seed={3} />
-      <Building position={[19, 0, -10]} W={8} H={9} D={7} wall="#e3f0e8" trim="#f6f9f4" night={night} seed={9} />
+      <Grandstand position={[-19, 0, -6]} rotY={0.42} width={10} night={night} seed={3} banner="เชียร์ตุ๊กตาหิมะ!" colors={["#5aae4c", "#f2c23a"]} />
+      <Grandstand position={[19, 0, -7]} rotY={-0.38} width={9.5} night={night} seed={9} banner="SEMed สู้ๆ!" colors={["#e04a5c", "#6fa8e8"]} />
       <SemedBuilding night={night} />
 
       <Pine position={[-28, 0, 4]} s={1.6} night={night} />
       <Pine position={[-24, 0, 9]} s={1.1} night={night} />
-      <Pine position={[-10.5, 0, 6]} s={0.9} night={night} />
       <Pine position={[11.5, 0, 6.5]} s={1} night={night} />
       <Pine position={[27, 0, 3]} s={1.7} night={night} />
       <Pine position={[31, 0, 9]} s={1.2} night={night} />
