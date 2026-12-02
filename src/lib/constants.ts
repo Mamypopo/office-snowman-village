@@ -7,7 +7,7 @@ export const WEAPON_DAMAGE: Record<WeaponType, number> = {
 };
 
 export const ATTACK_COOLDOWN_SEC = 30;
-export const POLL_INTERVAL_MS = 8000;
+export const POLL_INTERVAL_MS = 5000;
 export const SANTA_INTERVAL_MS = 90_000;
 export const SANTA_CLAIM_COOLDOWN_SEC = 60;
 

@@ -127,12 +127,18 @@ export default function Village() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // ---------- ดึงข้อมูลหมู่บ้าน (Polling ทุก 8 วินาที) ----------
+  // ---------- ดึงข้อมูลหมู่บ้าน (Polling ทุก 5 วินาที) ----------
+  const lastSig = useRef("");
   const refresh = useCallback(async () => {
     const me = identityRef.current?.uuid ?? "";
     try {
       const res = await api<VillageResponse>(`/api/village?player=${encodeURIComponent(me)}`);
-      setData(res);
+      // ข้อมูลเหมือนรอบก่อน → ไม่ต้อง setState (กันทั้งหมู่บ้านเรนเดอร์ใหม่ทุกรอบ poll)
+      const sig = JSON.stringify(res);
+      if (sig !== lastSig.current) {
+        lastSig.current = sig;
+        setData(res);
+      }
       setLoadError(null);
       localStorage.setItem(INV_KEY, JSON.stringify(res.inventory));
       const count = res.snowmen.length;
@@ -149,7 +155,17 @@ export default function Village() {
     const id = setInterval(() => {
       if (!document.hidden) void refresh();
     }, POLL_INTERVAL_MS);
-    return () => clearInterval(id);
+    // กลับมาที่แท็บ → ดึงใหม่ทันที ไม่ต้องรอรอบ poll
+    const onVisible = () => {
+      if (!document.hidden) void refresh();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [identity, refresh]);
 
   // นาฬิกาสำหรับนับถอยหลังคูลดาวน์

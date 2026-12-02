@@ -2,7 +2,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { ContactShadows, Instance, Instances, RoundedBox, Stars } from "@react-three/drei";
+import { ContactShadows, Instance, Instances, PerformanceMonitor, RoundedBox, Stars } from "@react-three/drei";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
 import { candyTexture, CLAY, glowTexture, snowTextures, SoftShadow, warmPoolTexture, windowTexture } from "./three/soft";
@@ -1110,7 +1110,7 @@ function World({ night, treeAnchorY }: { night: boolean; treeAnchorY: number }) 
         intensity={night ? 0.45 : 1.05}
         color={night ? "#c8d2ff" : "#ffe8d2"}
         castShadow
-        shadow-mapSize={[2048, 2048]}
+        shadow-mapSize={[1024, 1024]}
         shadow-radius={14}
         shadow-bias={-0.0004}
         shadow-normalBias={0.04}
@@ -1189,6 +1189,8 @@ export default function Office3D({
   onReady?: () => void;
 }) {
   const P = night ? PALETTE.night : PALETTE.day;
+  // ความละเอียดปรับตามแรงเครื่อง: เริ่ม 1.25 ถ้า FPS ตกจะลดลงเอง (สูงสุด 1.5)
+  const [dpr, setDpr] = useState(1.25);
   return (
     <div className="absolute inset-0">
       {/* ท้องฟ้าไล่เฉด → สีหมอกที่ขอบฟ้า (ขอบฟ้าอยู่ราว 1 ใน 3 ของจอ) */}
@@ -1201,7 +1203,7 @@ export default function Office3D({
         frameloop={paused ? "never" : "always"}
         shadows="percentage"
         // ซูมแล้วผืนผ้าใบใหญ่ขึ้น zoom² เท่า → ลด dpr ลงตาม ให้งานวาดเท่าเดิม
-        dpr={[Math.max(0.6, 1 / zoom), Math.max(0.75, 1.75 / zoom)]}
+        dpr={Math.max(0.6, dpr / zoom)}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         camera={{ fov: 31, near: 1, far: 260, position: [CAM_POS.x, CAM_POS.y, CAM_POS.z], manual: true }}
         onCreated={({ gl }) => {
@@ -1209,6 +1211,12 @@ export default function Office3D({
           gl.toneMapping = THREE.NeutralToneMapping;
         }}
       >
+        <PerformanceMonitor
+          bounds={() => [45, 58]}
+          flipflops={4}
+          onDecline={() => setDpr((d) => Math.max(0.7, +(d - 0.25).toFixed(2)))}
+          onIncline={() => setDpr((d) => Math.min(1.5, +(d + 0.25).toFixed(2)))}
+        />
         <World night={night} treeAnchorY={treeAnchorY} />
         <ReadySignal onReady={onReady} />
       </Canvas>
