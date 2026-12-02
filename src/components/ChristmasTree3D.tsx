@@ -364,7 +364,7 @@ export default function ChristmasTree3D({
         // ต้นไม้ถูกย่อ/ขยายด้วย CSS transform (ตามขนาดลาน + ซูม) ซึ่งไม่ทำให้เกิด resize event
         // → วัดขนาดจาก layout จริง (offsetSize) แล้วเพิ่ม dpr ตามซูมแทน ภาพจะคมและไม่โดนตัด
         resize={{ offsetSize: true }}
-        dpr={[1, Math.min(2.5, 1.5 * zoom)]}
+        dpr={[1, Math.min(2.5, 2 * zoom)]}
         gl={{ antialias: true, alpha: true }}
         camera={{ fov: 30, near: 0.5, far: 60, position: [0, 4.6, 16] }}
         onCreated={({ camera, gl }) => {

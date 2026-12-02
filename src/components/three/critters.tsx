@@ -731,19 +731,9 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     }
   });
 
-  // ดำอมเทา + เงาวาวนิดๆ ให้เห็นทรงกลมๆ (ดำสนิทจะดูเป็นก้อนเงา)
-  const fur = "#3a3a46";
-  const furMat = (
-    <meshPhysicalMaterial
-      color={fur}
-      emissive={night ? "#2a3052" : "#000000"}
-      emissiveIntensity={night ? 0.6 : 0}
-      roughness={0.55}
-      sheen={1}
-      sheenColor="#9aa3c8"
-      sheenRoughness={0.45}
-    />
-  );
+  const fur = night ? "#40405a" : "#3b3a46";
+  const furMat = <meshStandardMaterial color={fur} emissive={night ? "#20253f" : "#000000"} emissiveIntensity={night ? 0.5 : 0} roughness={0.62} />;
+  const muzzleMat = <meshStandardMaterial color={night ? "#5c5a70" : "#5b5764"} roughness={0.7} />;
 
   return (
     <>
@@ -755,99 +745,99 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
       <group ref={root} scale={1.25}>
         <SoftShadow position={[0, 0, 0]} size={[1.0, 1.3]} opacity={0.42} />
         <group ref={body}>
-          {/* ลำตัวอ้วนกลม (หันไปทาง +z) + พุงป่อง */}
-          <mesh position={[0, 0.44, 0]} scale={[1.05, 0.86, 1.3]} castShadow>
-            <sphereGeometry args={[0.3, 28, 22]} />
+          {/* ลำตัวทรงขนมปังก้อนป้อม (หันไปทาง +z) + อกตุ้ย */}
+          <mesh position={[0, 0.43, -0.02]} rotation={[Math.PI / 2, 0, 0]} scale={[1.08, 1, 0.95]} castShadow>
+            <capsuleGeometry args={[0.22, 0.3, 10, 20]} />
             {furMat}
           </mesh>
-          <mesh position={[0, 0.33, 0.04]} scale={[0.95, 0.7, 1.15]}>
-            <sphereGeometry args={[0.27, 22, 16]} />
+          <mesh position={[0, 0.45, 0.2]} castShadow>
+            <sphereGeometry args={[0.215, 22, 18]} />
             {furMat}
           </mesh>
-          {/* ขาสั้นป้อม: หน้าซ้าย หน้าขวา หลังซ้าย หลังขวา */}
+          {/* ขาสั้น: หน้าซ้าย หน้าขวา หลังซ้าย หลังขวา */}
           {(
             [
-              [-0.17, 0.2],
-              [0.17, 0.2],
-              [-0.17, -0.21],
-              [0.17, -0.21],
+              [-0.13, 0.2],
+              [0.13, 0.2],
+              [-0.13, -0.22],
+              [0.13, -0.22],
             ] as const
           ).map(([x, z], i) => (
             <group
               key={i}
-              position={[x, 0.24, z]}
+              position={[x, 0.3, z]}
               ref={(g) => {
                 legs.current[i] = g;
               }}
             >
-              <mesh position={[0, -0.12, 0]} castShadow>
-                <capsuleGeometry args={[0.085, 0.1, 6, 12]} />
+              <mesh position={[0, -0.15, 0]} castShadow>
+                <capsuleGeometry args={[0.072, 0.15, 6, 12]} />
+                {furMat}
+              </mesh>
+              <mesh position={[0, -0.27, 0.03]} scale={[1, 0.6, 1.25]}>
+                <sphereGeometry args={[0.068, 10, 8]} />
                 {furMat}
               </mesh>
             </group>
           ))}
-          {/* หางสั้นกุด */}
-          <group ref={tail} position={[0, 0.56, -0.38]} rotation={[-0.9, 0, 0]}>
-            <mesh position={[0, 0, -0.08]} rotation={[Math.PI / 2, 0, 0]}>
-              <capsuleGeometry args={[0.06, 0.1, 6, 10]} />
+          {/* หางชี้ขึ้น */}
+          <group ref={tail} position={[0, 0.55, -0.38]} rotation={[-0.55, 0, 0]}>
+            <mesh position={[0, 0, -0.1]} rotation={[Math.PI / 2, 0, 0]}>
+              <capsuleGeometry args={[0.045, 0.16, 6, 10]} />
               {furMat}
             </mesh>
           </group>
-          {/* ผ้าพันคอแดงลายคริสต์มาส */}
-          <mesh position={[0, 0.58, 0.33]} rotation={[1.15, 0, 0]}>
-            <torusGeometry args={[0.2, 0.075, 12, 26]} />
+          {/* ปลอกคอแดง + ป้ายชื่อทอง */}
+          <mesh position={[0, 0.58, 0.3]} rotation={[1.2, 0, 0]}>
+            <torusGeometry args={[0.165, 0.035, 10, 28]} />
             <meshStandardMaterial color="#e04a5c" {...CLAY} />
           </mesh>
-          <mesh position={[0.13, 0.46, 0.42]} rotation={[0.3, 0, -0.35]} scale={[0.55, 1.2, 0.35]}>
-            <sphereGeometry args={[0.08, 12, 10]} />
-            <meshStandardMaterial color="#e04a5c" {...CLAY} />
+          <mesh position={[0, 0.47, 0.43]}>
+            <sphereGeometry args={[0.04, 12, 10]} />
+            <meshStandardMaterial color="#f2c23a" metalness={0.4} roughness={0.35} />
           </mesh>
-          <mesh position={[0, 0.47, 0.5]}>
-            <sphereGeometry args={[0.05, 10, 8]} />
-            <meshStandardMaterial color="#f2c23a" metalness={0.3} roughness={0.5} />
-          </mesh>
-          {/* หัวกลมโต แก้มป่อง */}
-          <group ref={head} position={[0, 0.72, 0.38]}>
+          {/* หัว */}
+          <group ref={head} position={[0, 0.72, 0.36]}>
             <mesh castShadow>
-              <sphereGeometry args={[0.23, 24, 18]} />
+              <sphereGeometry args={[0.2, 24, 18]} />
               {furMat}
             </mesh>
-            {[-1, 1].map((sd) => (
-              <mesh key={`c${sd}`} position={[sd * 0.11, -0.08, 0.11]}>
-                <sphereGeometry args={[0.105, 14, 12]} />
-                {furMat}
-              </mesh>
-            ))}
-            <mesh position={[0, -0.06, 0.19]} scale={[0.85, 0.65, 0.8]}>
-              <sphereGeometry args={[0.11, 16, 12]} />
-              <meshStandardMaterial color="#5a5966" {...CLAY} />
+            {/* ปากกระบอกยื่น */}
+            <mesh position={[0, -0.055, 0.16]} rotation={[Math.PI / 2, 0, 0]} scale={[1.15, 1, 0.85]}>
+              <capsuleGeometry args={[0.085, 0.08, 8, 14]} />
+              {muzzleMat}
             </mesh>
-            <mesh position={[0, -0.03, 0.28]}>
-              <sphereGeometry args={[0.04, 10, 8]} />
-              <meshStandardMaterial color="#0e0e12" roughness={0.35} />
+            <mesh position={[0, -0.02, 0.29]} scale={[1.25, 0.85, 0.9]}>
+              <sphereGeometry args={[0.04, 12, 10]} />
+              <meshStandardMaterial color="#0c0c10" roughness={0.2} />
             </mesh>
-            {[-0.09, 0.09].map((x) => (
-              <group key={x}>
-                <mesh position={[x, 0.05, 0.19]}>
-                  <sphereGeometry args={[0.045, 12, 10]} />
-                  <meshStandardMaterial color="#f7f3e8" {...CLAY} />
+            {/* ตาเม็ดดำแวววาว */}
+            {[-0.08, 0.08].map((x) => (
+              <group key={x} position={[x, 0.045, 0.165]}>
+                <mesh>
+                  <sphereGeometry args={[0.036, 14, 12]} />
+                  <meshStandardMaterial color="#7a4a26" roughness={0.2} />
                 </mesh>
-                <mesh position={[x, 0.05, 0.228]}>
-                  <sphereGeometry args={[0.027, 10, 8]} />
-                  <meshStandardMaterial color="#121218" roughness={0.3} />
+                <mesh position={[0, 0, 0.016]}>
+                  <sphereGeometry args={[0.023, 12, 10]} />
+                  <meshStandardMaterial color="#0d0807" roughness={0.15} />
+                </mesh>
+                <mesh position={[0.012, 0.014, 0.034]}>
+                  <sphereGeometry args={[0.011, 8, 6]} />
+                  <meshBasicMaterial color="#ffffff" toneMapped={false} />
                 </mesh>
               </group>
             ))}
-            {/* หูตก */}
+            {/* หูตกแนบหัว */}
             {[-1, 1].map((sd) => (
-              <mesh key={sd} position={[sd * 0.2, -0.01, -0.03]} rotation={[0, 0, sd * 0.35]} scale={[0.45, 1, 0.75]}>
-                <sphereGeometry args={[0.13, 12, 10]} />
+              <mesh key={sd} position={[sd * 0.175, -0.03, -0.01]} rotation={[0.15, 0, sd * 0.22]} scale={[0.32, 1, 0.68]}>
+                <sphereGeometry args={[0.13, 14, 12]} />
                 {furMat}
               </mesh>
             ))}
-            {/* ลิ้นตอนเห่า/หอบ */}
-            <mesh position={[0, -0.15, 0.22]} rotation={[0.5, 0, 0]} scale={[0.6, 0.25, 1]}>
-              <sphereGeometry args={[0.065, 10, 8]} />
+            {/* ลิ้น */}
+            <mesh position={[0, -0.135, 0.19]} rotation={[0.5, 0, 0]} scale={[0.6, 0.25, 1]}>
+              <sphereGeometry args={[0.06, 10, 8]} />
               <meshStandardMaterial color="#f28a9a" {...CLAY} />
             </mesh>
           </group>

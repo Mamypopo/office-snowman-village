@@ -1189,8 +1189,10 @@ export default function Office3D({
   onReady?: () => void;
 }) {
   const P = night ? PALETTE.night : PALETTE.day;
-  // ความละเอียดปรับตามแรงเครื่อง: เริ่ม 1.25 ถ้า FPS ตกจะลดลงเอง (สูงสุด 1.5)
-  const [dpr, setDpr] = useState(1.25);
+  // ความละเอียด = ความคมจอจริง (สูงสุด 2) ถ้า FPS ตกค่อยลดลงได้นิดหน่อย แต่ไม่ต่ำกว่า 1 (ต่ำกว่านี้ภาพเบลอ)
+  const [maxDpr] = useState(() => Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
+  const minDpr = Math.max(1, maxDpr * 0.75);
+  const [dpr, setDpr] = useState(maxDpr);
   return (
     <div className="absolute inset-0">
       {/* ท้องฟ้าไล่เฉด → สีหมอกที่ขอบฟ้า (ขอบฟ้าอยู่ราว 1 ใน 3 ของจอ) */}
@@ -1202,8 +1204,7 @@ export default function Office3D({
         className="absolute! inset-0"
         frameloop={paused ? "never" : "always"}
         shadows="percentage"
-        // ซูมแล้วผืนผ้าใบใหญ่ขึ้น zoom² เท่า → ลด dpr ลงตาม ให้งานวาดเท่าเดิม
-        dpr={Math.max(0.6, dpr / zoom)}
+        dpr={dpr}
         gl={{ antialias: true, alpha: true, powerPreference: "high-performance" }}
         camera={{ fov: 31, near: 1, far: 260, position: [CAM_POS.x, CAM_POS.y, CAM_POS.z], manual: true }}
         onCreated={({ gl }) => {
@@ -1214,8 +1215,8 @@ export default function Office3D({
         <PerformanceMonitor
           bounds={() => [45, 58]}
           flipflops={4}
-          onDecline={() => setDpr((d) => Math.max(0.7, +(d - 0.25).toFixed(2)))}
-          onIncline={() => setDpr((d) => Math.min(1.5, +(d + 0.25).toFixed(2)))}
+          onDecline={() => setDpr((d) => Math.max(minDpr, +(d - 0.25).toFixed(2)))}
+          onIncline={() => setDpr((d) => Math.min(maxDpr, +(d + 0.25).toFixed(2)))}
         />
         <World night={night} treeAnchorY={treeAnchorY} />
         <ReadySignal onReady={onReady} />
