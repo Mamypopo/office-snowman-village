@@ -8,7 +8,7 @@
  *         data-site="his"              ไม่บังคับ: ป้ายบอกว่ามาจากเว็บไหน
  *         data-target="#slot"          ไม่บังคับ: วาง pill/banner ไว้ใน element นี้ (ไม่ใส่ = วางตรงตำแหน่งแท็ก script)
  *
- * แบบ floating มีปุ่ม × ปิดได้ กดแล้วซ่อนถึงสิ้นวัน (จำไว้ใน localStorage ของเว็บที่ฝัง) พรุ่งนี้จะขึ้นมาใหม่
+ * แบบ floating มีปุ่ม × ปิดได้ (ซ่อนเฉพาะหน้านั้น รีเฟรชหน้าแล้วปุ่มจะกลับมา ไม่เก็บข้อมูลอะไรในเครื่อง)
  *         async></script>
  *
  * ใช้ Shadow DOM จึงไม่ชนกับ CSS ของเว็บที่ฝัง และไม่ส่ง/เก็บข้อมูลอะไรออกไป
@@ -86,22 +86,7 @@
       '<span class="cta">เข้าร่วม →</span></span>',
   };
 
-  // ปิดแบบ floating ไว้ถึงสิ้นวัน
-  var HIDE_KEY = "osv-snow-button-hidden";
-  function today() {
-    var t = new Date();
-    return t.getFullYear() + "-" + (t.getMonth() + 1) + "-" + t.getDate();
-  }
-  function hiddenToday() {
-    try {
-      return localStorage.getItem(HIDE_KEY) === today();
-    } catch (e) {
-      return false;
-    }
-  }
-
   function mount() {
-    if (style === "floating" && hiddenToday()) return;
     var host = document.createElement("osv-snow-button");
     var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
     var css = document.createElement("style");
@@ -120,14 +105,11 @@
       close.type = "button";
       close.className = "close";
       close.textContent = "×";
-      close.title = "ซ่อนปุ่มนี้ (วันนี้)";
-      close.setAttribute("aria-label", "ซ่อนปุ่ม SEMed Snow Fest วันนี้");
+      close.title = "ซ่อนปุ่มนี้";
+      close.setAttribute("aria-label", "ซ่อนปุ่ม SEMed Snow Fest");
       close.addEventListener("click", function (e) {
         e.preventDefault();
         e.stopPropagation();
-        try {
-          localStorage.setItem(HIDE_KEY, today());
-        } catch (err) {}
         if (host.parentNode) host.parentNode.removeChild(host);
       });
       wrap.appendChild(a);
