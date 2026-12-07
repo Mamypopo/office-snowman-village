@@ -943,19 +943,40 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     }
 
     const eared = id === "bear" || id === "cat" || id === "rabbit" || id === "reindeer";
-    const hat = eared ? pick(["helmet", "santa_hat"]) : pick(["santa_hat", "beanie", "antlers", "helmet"]);
+    // ความกว้างหมวกเทียบรัศมีหัว (หมวกทรงแคบไม่ต้องขยายเท่าหมวกปีกกว้าง)
+    const HAT_W: Record<string, number> = { antlers: 2.6, party_hat: 1.2, nurse_cap: 1.5, top_hat: 1.7, crown: 1.6, chef_hat: 1.7, bow_head: 1.4, cat_ears: 2.0, grad_cap: 2.1, cap: 2.2 };
+    const hat = eared
+      ? pick(["helmet", "santa_hat", "crown", "party_hat", "bow_head"])
+      : pick(["santa_hat", "beanie", "antlers", "helmet", "top_hat", "crown", "party_hat", "chef_hat", "cap", "grad_cap", "nurse_cap", "bow_head", "cat_ears"]);
     if (!eared || Math.random() < 0.4) {
-      const hatScale = (hr * (hat === "antlers" ? 2.6 : 2.0)) / STICKER_MAP[hat].w;
+      const hatScale = (hr * (HAT_W[hat] ?? 2.0)) / STICKER_MAP[hat].w;
       const hatBottom = hy - hr * (hat === "antlers" ? 0.6 : 0.42);
       addSticker(hat, hx + hr * 0.05, hatBottom - (STICKER_MAP[hat].h * hatScale) / 2, hatScale, wiggle() * 0.6, false);
     }
-    const eyes = pick(["cartoon_eyes", "sunglasses"]);
+    const eyes = pick(["cartoon_eyes", "cartoon_eyes", "sunglasses", "round_glasses", "heart_eyes", "star_eyes", "sleepy_eyes"]);
     addSticker(eyes, hx, hy - hr * 0.12, (hr * 1.45) / STICKER_MAP[eyes].w, wiggle() * 0.3, false);
     addSticker("carrot_nose", hx + hr * 0.38, hy + hr * 0.14, (hr * 1.1) / 58, wiggle() * 0.4, false);
-    addSticker("scarf", hx, hy + hr * 1.02, (hr * 2.3) / 120, wiggle() * 0.3, false);
+    // ของที่ปาก (บางครั้ง): หนวด / หน้ากากอนามัย / อมน้ำแข็ง
+    if (Math.random() < 0.35) {
+      const m = pick(["mustache", "medical_mask", "ice_mouth"]);
+      const [k, dy] = m === "mustache" ? [1.15, 0.3] : m === "medical_mask" ? [1.55, 0.36] : [0.85, 0.42];
+      addSticker(m, hx, hy + hr * dy, (hr * k) / STICKER_MAP[m].w, wiggle() * 0.2, false);
+    }
+    // คอ: ผ้าพันคอเป็นหลัก บางครั้งเป็นหูกระต่าย / หูฟังหมอ / พวงมาลัย / สร้อย / เหรียญ
+    const neck = Math.random() < 0.6 ? "scarf" : pick(["bow_tie", "stethoscope", "garland", "pearls", "medal"]);
+    if (neck === "scarf") addSticker("scarf", hx, hy + hr * 1.02, (hr * 2.3) / 120, wiggle() * 0.3, false);
+    else if (neck === "bow_tie") addSticker("bow_tie", hx, hy + hr * 1.05, (hr * 1.1) / 60, 0, false);
+    else {
+      const k = (hr * (neck === "medal" ? 0.9 : 1.7)) / STICKER_MAP[neck].w;
+      addSticker(neck, hx, hy + hr * 0.92 + (STICKER_MAP[neck].h * k) / 2, k, 0, false);
+    }
     if (id === "desk") addSticker(pick(["laptop", "keyboard"]), 150, 236, 0.85, 0, false);
     if (Math.random() < 0.5) addSticker(pick(["cheeks", "eyebrows"]), hx, hy + (Math.random() < 0.5 ? hr * 0.2 : -hr * 0.42), (hr * 1.5) / 90, 0, false);
-    const extras = ["coffee_mug", "gift_box", "keyboard", "necktie", "ice_shield", "bell", "star", "lunchbox", "name_badge"]
+    const extras = [
+      "coffee_mug", "gift_box", "keyboard", "necktie", "ice_shield", "bell", "star", "lunchbox", "name_badge",
+      "smartphone", "bubble_tea", "candy_cane", "thermometer", "clipboard", "balloon", "microphone", "snowball",
+      "heart", "holly", "mini_tree", "gingerbread", "ornament",
+    ]
       .sort(() => Math.random() - 0.5)
       .slice(0, id === "muscle" ? 1 : 1 + Math.floor(Math.random() * 2));
     extras.forEach((ex, i) => {
@@ -963,6 +984,11 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       else
         addSticker(ex, i === 0 ? body[0] - body[2] * 0.95 : body[0] + body[2] * 0.95, body[1] - body[2] * 0.1, 0.85, wiggle(), false);
     });
+    // ประกายรอบหัว (บางครั้ง)
+    if (Math.random() < 0.3) {
+      const fx = pick(["sparkles", "snowflake", "heart", "star"]);
+      addSticker(fx, hx + hr * 1.35, hy - hr * 0.9, 0.55, wiggle(), false);
+    }
     setSelected(null);
     setToolState("sticker");
   };
