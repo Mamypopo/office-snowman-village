@@ -7,6 +7,8 @@
  *         data-dept="แผนก"             ไม่บังคับ
  *         data-site="his"              ไม่บังคับ: ป้ายบอกว่ามาจากเว็บไหน
  *         data-target="#slot"          ไม่บังคับ: วาง pill/banner ไว้ใน element นี้ (ไม่ใส่ = วางตรงตำแหน่งแท็ก script)
+ *
+ * แบบ floating มีปุ่ม × ปิดได้ กดแล้วซ่อนถึงสิ้นวัน (จำไว้ใน localStorage ของเว็บที่ฝัง) พรุ่งนี้จะขึ้นมาใหม่
  *         async></script>
  *
  * ใช้ Shadow DOM จึงไม่ชนกับ CSS ของเว็บที่ฝัง และไม่ส่ง/เก็บข้อมูลอะไรออกไป
@@ -38,13 +40,17 @@
   var CSS = {
     floating:
       ":host{all:initial}" +
-      "a{position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;align-items:center;text-decoration:none;font-family:" + FONT + "}" +
+      ".wrap{position:fixed;right:20px;bottom:20px;z-index:2147483000}" +
+      "a{display:flex;align-items:center;text-decoration:none;font-family:" + FONT + "}" +
+      ".close{position:absolute;top:-8px;right:46px;z-index:1;display:grid;place-items:center;width:24px;height:24px;padding:0;border:2px solid #fff;border-radius:50%;background:#1f2a44;color:#fff;font:700 15px/1 Arial,sans-serif;cursor:pointer;opacity:.85;box-shadow:0 2px 6px rgba(0,0,0,.3);transition:opacity .15s,transform .15s}" +
+      ".close:hover,.close:focus-visible{opacity:1;transform:scale(1.1)}" +
+      ".close:focus-visible{outline:3px solid #f2c23a;outline-offset:2px}" +
       ".ball{position:relative;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;font-size:34px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff,#dbe8f7 70%);border:3px solid #e04a5c;box-shadow:0 8px 20px -6px rgba(20,40,90,.55);animation:bob 2.2s ease-in-out infinite}" +
       ".label{max-width:0;overflow:hidden;white-space:nowrap;margin-right:-6px;padding:9px 0;border-radius:999px 0 0 999px;background:#1f2a44;color:#fff;font-size:14px;font-weight:700;transition:max-width .3s ease,padding .3s ease}" +
       "a:hover .label,a:focus-visible .label{max-width:220px;padding:9px 16px 9px 14px}" +
       "a:focus-visible .ball{outline:3px solid #f2c23a;outline-offset:3px}" +
       "@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}" +
-      "@media print{a{display:none}}",
+      "@media print{.wrap{display:none}}",
     pill:
       ":host{all:initial;display:inline-block}" +
       "a{display:inline-flex;align-items:center;gap:8px;padding:10px 20px 10px 14px;border-radius:999px;text-decoration:none;color:#fff;font-family:" + FONT + ";font-size:15px;font-weight:700;background:linear-gradient(180deg,#ef5a6c,#d63a4c);border:2px solid #f2c23a;box-shadow:0 4px 0 #a52a3a,0 8px 16px -6px rgba(160,30,50,.55);transition:transform .15s ease,box-shadow .15s ease}" +
@@ -80,7 +86,22 @@
       '<span class="cta">เข้าร่วม →</span></span>',
   };
 
+  // ปิดแบบ floating ไว้ถึงสิ้นวัน
+  var HIDE_KEY = "osv-snow-button-hidden";
+  function today() {
+    var t = new Date();
+    return t.getFullYear() + "-" + (t.getMonth() + 1) + "-" + t.getDate();
+  }
+  function hiddenToday() {
+    try {
+      return localStorage.getItem(HIDE_KEY) === today();
+    } catch (e) {
+      return false;
+    }
+  }
+
   function mount() {
+    if (style === "floating" && hiddenToday()) return;
     var host = document.createElement("osv-snow-button");
     var root = host.attachShadow ? host.attachShadow({ mode: "open" }) : host;
     var css = document.createElement("style");
@@ -92,7 +113,29 @@
     a.setAttribute("aria-label", "เปิด SEMed Snow Fest");
     a.innerHTML = HTML[style];
     root.appendChild(css);
-    root.appendChild(a);
+    if (style === "floating") {
+      var wrap = document.createElement("div");
+      wrap.className = "wrap";
+      var close = document.createElement("button");
+      close.type = "button";
+      close.className = "close";
+      close.textContent = "×";
+      close.title = "ซ่อนปุ่มนี้ (วันนี้)";
+      close.setAttribute("aria-label", "ซ่อนปุ่ม SEMed Snow Fest วันนี้");
+      close.addEventListener("click", function (e) {
+        e.preventDefault();
+        e.stopPropagation();
+        try {
+          localStorage.setItem(HIDE_KEY, today());
+        } catch (err) {}
+        if (host.parentNode) host.parentNode.removeChild(host);
+      });
+      wrap.appendChild(a);
+      wrap.appendChild(close);
+      root.appendChild(wrap);
+    } else {
+      root.appendChild(a);
+    }
 
     var target = d.target ? document.querySelector(d.target) : null;
     if (style === "floating") document.body.appendChild(host);
