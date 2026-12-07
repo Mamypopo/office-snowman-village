@@ -45,11 +45,10 @@
       ".close{position:absolute;top:-8px;right:46px;z-index:1;display:grid;place-items:center;width:24px;height:24px;padding:0;border:2px solid #fff;border-radius:50%;background:#1f2a44;color:#fff;font:700 15px/1 Arial,sans-serif;cursor:pointer;opacity:.85;box-shadow:0 2px 6px rgba(0,0,0,.3);transition:opacity .15s,transform .15s}" +
       ".close:hover,.close:focus-visible{opacity:1;transform:scale(1.1)}" +
       ".close:focus-visible{outline:3px solid #f2c23a;outline-offset:2px}" +
-      ".ball{position:relative;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;font-size:34px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff,#dbe8f7 70%);border:3px solid #e04a5c;box-shadow:0 8px 20px -6px rgba(20,40,90,.55);animation:bob 2.2s ease-in-out infinite}" +
+      ".ball{position:relative;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;font-size:34px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff,#dbe8f7 70%);border:3px solid #e04a5c;box-shadow:0 8px 20px -6px rgba(20,40,90,.55)}" +
       ".label{max-width:0;overflow:hidden;white-space:nowrap;margin-right:-6px;padding:9px 0;border-radius:999px 0 0 999px;background:#1f2a44;color:#fff;font-size:14px;font-weight:700;transition:max-width .3s ease,padding .3s ease}" +
       "a:hover .label,a:focus-visible .label{max-width:220px;padding:9px 16px 9px 14px}" +
       "a:focus-visible .ball{outline:3px solid #f2c23a;outline-offset:3px}" +
-      "@keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}" +
       "@media print{.wrap{display:none}}",
     pill:
       ":host{all:initial;display:inline-block}" +
@@ -57,20 +56,18 @@
       "a:hover{transform:translateY(-1px)}" +
       "a:active{transform:translateY(3px);box-shadow:0 1px 0 #a52a3a,0 4px 10px -6px rgba(160,30,50,.55)}" +
       "a:focus-visible{outline:3px solid #f2c23a;outline-offset:3px}" +
-      ".icon{font-size:22px;line-height:1;display:inline-block;animation:wiggle 2.4s ease-in-out infinite}" +
-      "@keyframes wiggle{0%,80%,100%{transform:rotate(0)}85%{transform:rotate(-14deg)}90%{transform:rotate(12deg)}95%{transform:rotate(-6deg)}}",
+      ".icon{font-size:22px;line-height:1;display:inline-block}",
     banner:
       ":host{all:initial;display:block;max-width:420px}" +
       "a{position:relative;display:flex;align-items:center;gap:14px;box-sizing:border-box;width:100%;padding:16px 18px;border-radius:18px;overflow:hidden;text-decoration:none;color:#fff;font-family:" + FONT + ";background:linear-gradient(160deg,#1b2d5c 0%,#36589a 60%,#6f95cf 100%);box-shadow:0 10px 24px -10px rgba(14,30,70,.7);border:2px solid #f2c23a;transition:transform .18s ease,box-shadow .18s ease}" +
       "a:hover{transform:translateY(-2px);box-shadow:0 16px 30px -12px rgba(14,30,70,.75)}" +
       "a:focus-visible{outline:3px solid #f2c23a;outline-offset:3px}" +
-      ".icon{flex:none;font-size:46px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.3));animation:hop 1.6s ease-in-out infinite}" +
+      ".icon{flex:none;font-size:46px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.3))}" +
       ".text{position:relative;z-index:1;min-width:0;line-height:1.35}" +
       ".title{display:block;font-size:17px;font-weight:700}" +
       ".sub{display:block;font-size:13px;opacity:.88}" +
       ".cta{display:inline-block;margin-top:8px;padding:5px 13px;border-radius:999px;background:#e04a5c;font-size:13.5px;font-weight:700;box-shadow:0 3px 0 #a52a3a}" +
       ".snow{position:absolute;inset:0;pointer-events:none;opacity:.8;background-image:radial-gradient(2px 2px at 12% 20%,#fff 50%,transparent 51%),radial-gradient(2.5px 2.5px at 38% 70%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 62% 30%,#fff 50%,transparent 51%),radial-gradient(2px 2px at 82% 62%,#fff 50%,transparent 51%),radial-gradient(1.5px 1.5px at 92% 18%,#fff 50%,transparent 51%);animation:fall 6s linear infinite}" +
-      "@keyframes hop{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-5px) rotate(3deg)}}" +
       "@keyframes fall{from{background-position:0 -120px}to{background-position:0 120px}}",
   };
   var REDUCE = "@media (prefers-reduced-motion:reduce){*{animation:none!important}}";
