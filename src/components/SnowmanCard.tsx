@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { Heart, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
+import { Heart, HeartCrack, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
 import { ITEM_INFO, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
@@ -15,7 +15,10 @@ interface Props {
   cooldownLeft: number;
   busy: boolean;
   onClose: () => void;
+  /** วันนี้เรากดหัวใจให้ตัวนี้แล้ว (ปุ่มจะเป็น "ยกเลิกหัวใจ") */
+  liked: boolean;
   onLike: () => void;
+  onUnlike: () => void;
   onAttack: (w: WeaponType) => void;
   onRevive: (pin?: string) => Promise<boolean>;
   onShield: () => void;
@@ -29,7 +32,7 @@ interface Props {
 const REVIVE_TAPS = 3;
 
 export default function SnowmanCard({
-  s, rank, inventory, cooldownLeft, busy, onClose, onLike, onAttack, onRevive, onShield, onRevenge, onZoom, onEdit,
+  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onShield, onRevenge, onZoom, onEdit,
 }: Props) {
   const state = damageState(s);
   const hpPct = Math.max(0, (s.hp / s.max_hp) * 100);
@@ -96,7 +99,7 @@ export default function SnowmanCard({
             </p>
             <div className="mt-2">
               <div className="flex justify-between text-xs font-semibold text-slate-600">
-                <span>HP {s.hp}/{s.max_hp}{s.max_hp > 100 && " 🫙 เกราะแก้ว"}</span>
+                <span>HP {s.hp}/{s.max_hp}</span>
                 {s.has_shield && <span>🛡️ มีโล่</span>}
               </div>
               <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-200">
@@ -167,13 +170,24 @@ export default function SnowmanCard({
             </>
           ) : (
             <>
-              <button
-                onClick={onLike}
-                disabled={busy}
-                className="flex w-full items-center justify-center gap-2 rounded-2xl bg-pink-500 py-2.5 font-display text-white shadow transition hover:brightness-110 active:scale-95"
-              >
-                <Heart size={18} fill="currentColor" /> ส่งหัวใจ
-              </button>
+              {liked ? (
+                <button
+                  onClick={onUnlike}
+                  disabled={busy}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl border-2 border-pink-300 bg-white py-2 font-display text-pink-500 shadow-sm transition hover:bg-pink-50 active:scale-95"
+                >
+                  <HeartCrack size={18} /> ยกเลิกหัวใจ
+                  <span className="text-xs font-normal text-pink-400">(ส่งไปแล้ววันนี้)</span>
+                </button>
+              ) : (
+                <button
+                  onClick={onLike}
+                  disabled={busy}
+                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-pink-500 py-2.5 font-display text-white shadow transition hover:brightness-110 active:scale-95"
+                >
+                  <Heart size={18} fill="currentColor" /> ส่งหัวใจ
+                </button>
+              )}
               {state !== "melted" && (
                 <div className="grid grid-cols-3 gap-1.5">
                   {weapons.map(({ w, label, emoji, count }) => {

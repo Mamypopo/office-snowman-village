@@ -54,6 +54,23 @@ export function saveNight(night: boolean) {
   localStorage.setItem(NIGHT_KEY, night ? "1" : "0");
 }
 
+// ตุ๊กตาที่กดหัวใจให้ "วันนี้" (ตามเวลาไทย) เก็บไว้ในเครื่อง เพื่อสลับปุ่มเป็น "ยกเลิกหัวใจ"
+const LIKED_KEY = "osv_liked";
+const dayTH = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+
+export function loadLikedToday(): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(LIKED_KEY) ?? "{}") as { day?: string; ids?: string[] };
+    return v.day === dayTH() && Array.isArray(v.ids) ? v.ids : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveLikedToday(ids: string[]) {
+  localStorage.setItem(LIKED_KEY, JSON.stringify({ day: dayTH(), ids }));
+}
+
 export class ApiError extends Error {
   constructor(
     message: string,

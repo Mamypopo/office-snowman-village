@@ -15,7 +15,7 @@ import SnowmanGallery from "./SnowmanGallery";
 import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
-import { api, ApiError, loadIdentity, loadNight, saveIdentity, saveNight, uuidv4 } from "@/lib/client";
+import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
 import { depthScale, EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS, resolveLayout } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
@@ -69,6 +69,8 @@ export default function Village() {
   const [cooldownUntil, setCooldownUntil] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [busy, setBusy] = useState(false);
+  // ตุ๊กตาที่เรากดหัวใจให้วันนี้ (ใช้สลับปุ่ม ส่งหัวใจ / ยกเลิกหัวใจ)
+  const [likedIds, setLikedIds] = useState<string[]>([]);
   const [hits, setHits] = useState<Record<string, HitFx>>({});
   const [highlight, setHighlight] = useState<string | null>(null);
   const [projectiles, setProjectiles] = useState<Projectile[]>([]);
@@ -99,6 +101,7 @@ export default function Village() {
   // ---------- เริ่มต้น: ตัวตน + โหมดกลางวัน/กลางคืน ----------
   useEffect(() => {
     setNight(loadNight());
+    setLikedIds(loadLikedToday());
     setDemo(demoCount());
     const qs = new URLSearchParams(window.location.search);
     const qName = qs.get("name")?.trim().slice(0, 40);
@@ -304,6 +307,14 @@ export default function Village() {
     }
   };
 
+  const markLiked = (id: string, on: boolean) => {
+    // อ่านจากเครื่องใหม่ทุกครั้ง เผื่อข้ามวันแล้ว (รายการเมื่อวานจะถูกล้าง)
+    const cur = loadLikedToday().filter((x) => x !== id);
+    const next = on ? [...cur, id] : cur;
+    saveLikedToday(next);
+    setLikedIds(next);
+  };
+
   const like = async (s: PublicSnowman) => {
     if (!identity) return;
     setBusy(true);
@@ -313,11 +324,35 @@ export default function Village() {
         json: { player_uuid: identity.uuid },
       });
       patchSnowman(s.id, { likes_count: r.likes_count });
+      markLiked(s.id, true);
       setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text: "❤️ +1" } }));
       showToast(`ส่งหัวใจให้ ${s.owner_name} แล้ว ❤️`);
       void refresh();
     } catch (e) {
+      // กดจากเครื่องอื่นไปแล้ว → ให้ปุ่มกลายเป็น "ยกเลิกหัวใจ"
+      if (e instanceof ApiError && e.status === 429) markLiked(s.id, true);
       showToast(e instanceof ApiError ? e.message : "ส่งหัวใจไม่สำเร็จ", "warn");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const unlike = async (s: PublicSnowman) => {
+    if (!identity) return;
+    setBusy(true);
+    try {
+      const r = await api<{ likes_count: number }>(`/api/snowmen/${s.id}/like`, {
+        method: "DELETE",
+        json: { player_uuid: identity.uuid },
+      });
+      patchSnowman(s.id, { likes_count: r.likes_count });
+      markLiked(s.id, false);
+      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text: "💔 -1" } }));
+      showToast(`ยกเลิกหัวใจที่ให้ ${s.owner_name} แล้ว`);
+      void refresh();
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) markLiked(s.id, false);
+      showToast(e instanceof ApiError ? e.message : "ยกเลิกหัวใจไม่สำเร็จ", "warn");
     } finally {
       setBusy(false);
     }
@@ -684,7 +719,9 @@ export default function Village() {
             cooldownLeft={cooldownLeft}
             busy={busy}
             onClose={() => setSelectedId(null)}
+            liked={likedIds.includes(selected.id)}
             onLike={() => like(selected)}
+            onUnlike={() => unlike(selected)}
             onAttack={(w) => attack(selected, w)}
             onRevive={(pin) => revive(selected, pin)}
             onShield={() => applyShield(selected)}

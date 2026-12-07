@@ -103,31 +103,17 @@ BEGIN
 END;
 $$;
 
--- 4. คำนวณ Top 3 ยอดไลก์ → max_hp 300 (หลุด Top 3 กลับเป็น 100)
+-- 4. แท่น Top 3 เป็นเกียรติยศอย่างเดียว: ทุกตัว 100 HP เท่ากัน (เดิมให้ 300 + ฮีล 200 ซึ่งวนฮีลฟรีได้)
+--    แอปไม่เรียกฟังก์ชันนี้แล้ว เก็บไว้ล้างค่าเก่า
 CREATE OR REPLACE FUNCTION refresh_top3() RETURNS VOID
 LANGUAGE plpgsql AS $$
 BEGIN
-  WITH top AS (
-    SELECT id FROM snowmen WHERE likes_count > 0
-    ORDER BY likes_count DESC, created_at ASC LIMIT 3
-  )
-  UPDATE snowmen s
-    SET max_hp = 300,
-        hp = CASE WHEN s.status = 'ALIVE' THEN LEAST(s.hp + 200, 300) ELSE s.hp END,
-        updated_at = NOW()
-    WHERE s.id IN (SELECT id FROM top) AND s.max_hp <> 300;
-
-  WITH top AS (
-    SELECT id FROM snowmen WHERE likes_count > 0
-    ORDER BY likes_count DESC, created_at ASC LIMIT 3
-  )
-  UPDATE snowmen s
-    SET max_hp = 100, hp = LEAST(s.hp, 100), updated_at = NOW()
-    WHERE s.id NOT IN (SELECT id FROM top) AND s.max_hp <> 100;
+  UPDATE snowmen SET max_hp = 100, hp = LEAST(hp, 100), updated_at = NOW()
+    WHERE max_hp <> 100;
 END;
 $$;
 
--- 5. กดไลก์ (บวก 1 แล้วคำนวณ Top 3 ใหม่)
+-- 5. กดไลก์ (แอปไม่เรียกแล้ว: นับหัวใจใน API Route เอง)
 CREATE OR REPLACE FUNCTION like_snowman(p_id UUID) RETURNS INT
 LANGUAGE plpgsql AS $$
 DECLARE

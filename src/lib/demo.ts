@@ -244,19 +244,10 @@ function pushTicker(msg: string) {
   state.ticker.length = Math.min(state.ticker.length, 15);
 }
 
+/** ขึ้นแท่น Top 3 เป็นแค่เกียรติยศ: ทุกตัว 100 HP เท่ากัน (ไม่มีโบนัสเลือด/ฮีล) */
 function refreshTop3() {
-  const top = new Set(
-    [...state.rows]
-      .filter((s) => s.likes_count > 0)
-      .sort((a, b) => b.likes_count - a.likes_count || a.created_at.localeCompare(b.created_at))
-      .slice(0, 3)
-      .map((s) => s.id),
-  );
   for (const s of state.rows) {
-    if (top.has(s.id) && s.max_hp !== 300) {
-      s.max_hp = 300;
-      if (s.status === "ALIVE") s.hp = Math.min(s.hp + 200, 300);
-    } else if (!top.has(s.id) && s.max_hp !== 100) {
+    if (s.max_hp !== 100) {
       s.max_hp = 100;
       s.hp = Math.min(s.hp, 100);
     }
@@ -482,8 +473,14 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     const player = body.player_uuid;
     switch (m[2]) {
       case "like": {
-        if (s.owner_uuid === player) fail("กดไลก์ตัวเองไม่ได้นะ 😆", 400);
         const key = `${player}:${s.id}:${new Date().toDateString()}`;
+        if (init?.method === "DELETE") {
+          if (!state.likes.delete(key)) fail("วันนี้ยังไม่ได้ส่งหัวใจให้ตัวนี้", 409);
+          s.likes_count = Math.max(0, s.likes_count - 1);
+          refreshTop3();
+          return { likes_count: s.likes_count };
+        }
+        if (s.owner_uuid === player) fail("กดไลก์ตัวเองไม่ได้นะ 😆", 400);
         if (state.likes.has(key)) fail("วันนี้กดไลก์ตัวนี้ไปแล้ว พรุ่งนี้มาใหม่นะ", 429);
         state.likes.add(key);
         s.likes_count += 1;
