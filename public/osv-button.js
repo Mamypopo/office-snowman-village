@@ -1,5 +1,5 @@
 /*!
- * ปุ่มลิงก์ "หมู่บ้านตุ๊กตาหิมะ" สำหรับฝังในเว็บอื่น (เช่น HIS)
+ * ปุ่มลิงก์ "SEMed Snow Fest" สำหรับฝังในเว็บอื่น (เช่น HIS)
  *
  * <script src="https://<โดเมนเกม>/osv-button.js"
  *         data-style="floating"        floating (ลอยมุมขวาล่าง, ค่าเริ่มต้น) | pill (ปุ่มแคปซูล) | banner (การ์ด)
@@ -40,7 +40,6 @@
       ":host{all:initial}" +
       "a{position:fixed;right:20px;bottom:20px;z-index:2147483000;display:flex;align-items:center;text-decoration:none;font-family:" + FONT + "}" +
       ".ball{position:relative;display:grid;place-items:center;width:62px;height:62px;border-radius:50%;font-size:34px;line-height:1;background:radial-gradient(circle at 35% 30%,#fff,#dbe8f7 70%);border:3px solid #e04a5c;box-shadow:0 8px 20px -6px rgba(20,40,90,.55);animation:bob 2.2s ease-in-out infinite}" +
-      ".badge{position:absolute;top:-6px;right:-8px;padding:2px 7px;border-radius:999px;background:#f2c23a;color:#5a3a00;font-size:11px;font-weight:800;box-shadow:0 2px 4px rgba(0,0,0,.2)}" +
       ".label{max-width:0;overflow:hidden;white-space:nowrap;margin-right:-6px;padding:9px 0;border-radius:999px 0 0 999px;background:#1f2a44;color:#fff;font-size:14px;font-weight:700;transition:max-width .3s ease,padding .3s ease}" +
       "a:hover .label,a:focus-visible .label{max-width:220px;padding:9px 16px 9px 14px}" +
       "a:focus-visible .ball{outline:3px solid #f2c23a;outline-offset:3px}" +
@@ -72,13 +71,13 @@
 
   var HTML = {
     floating:
-      '<span class="label">หมู่บ้านตุ๊กตาหิมะ 🎄</span><span class="ball" aria-hidden="true">☃️<span class="badge">ใหม่</span></span>',
-    pill: '<span class="icon" aria-hidden="true">☃️</span>ปั้นตุ๊กตาหิมะ',
+      '<span class="label">SEMed Snow Fest 🎄</span><span class="ball" aria-hidden="true">☃️</span>',
+    pill: '<span class="icon" aria-hidden="true">☃️</span>SEMed Snow Fest',
     banner:
       '<span class="snow"></span><span class="icon" aria-hidden="true">☃️</span>' +
-      '<span class="text"><span class="title">หมู่บ้านตุ๊กตาหิมะ 🎄</span>' +
-      '<span class="sub">ปั้นตุ๊กตาของคุณ ส่งคำอธิษฐาน ปาหิมะใส่เพื่อน!</span>' +
-      '<span class="cta">เข้าหมู่บ้าน →</span></span>',
+      '<span class="text"><span class="title">SEMed Snow Fest 🎄</span>' +
+      '<span class="sub">ปั้นตุ๊กตาหิมะ ส่งคำอวยพร ปาหิมะใส่เพื่อน!</span>' +
+      '<span class="cta">เข้าร่วม →</span></span>',
   };
 
   function mount() {
@@ -90,7 +89,7 @@
     a.href = href;
     a.target = "_blank";
     a.rel = "noopener";
-    a.setAttribute("aria-label", "เข้าหมู่บ้านตุ๊กตาหิมะ");
+    a.setAttribute("aria-label", "เปิด SEMed Snow Fest");
     a.innerHTML = HTML[style];
     root.appendChild(css);
     root.appendChild(a);

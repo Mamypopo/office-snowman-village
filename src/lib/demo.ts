@@ -429,7 +429,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     const fd = init.body as FormData;
     const get = (k: string) => String(fd.get(k) ?? "").trim();
     const owner_uuid = get("owner_uuid");
-    if (state.rows.some((s) => s.owner_uuid === owner_uuid)) fail("คุณมีตุ๊กตาหิมะในหมู่บ้านแล้ว (1 คน 1 ตัว)", 409);
+    if (state.rows.some((s) => s.owner_uuid === owner_uuid)) fail("คุณปั้นตุ๊กตาหิมะไปแล้ว (1 คน 1 ตัว)", 409);
     if (!/^\d{4}$/.test(get("pin_code"))) fail("PIN ต้องเป็นตัวเลข 4 หลัก", 400);
     const image = fd.get("image");
     if (!(image instanceof Blob)) fail("ไม่พบรูปตุ๊กตา", 400);

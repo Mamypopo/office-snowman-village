@@ -14,7 +14,7 @@ const body = IBM_Plex_Sans_Thai({
 });
 
 export const metadata: Metadata = {
-  title: "หมู่บ้านตุ๊กตาหิมะหน้าบริษัท ☃️",
+  title: "SEMed Snow Fest ☃️",
   description: "ปั้นตุ๊กตาหิมะ ส่งคำอธิษฐาน และทำสงครามปาหิมะกับเพื่อนร่วมงาน",
 };
 

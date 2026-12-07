@@ -1,4 +1,4 @@
-# SPEC.md: Office Snowman Village (หมู่บ้านตุ๊กตาหิมะหน้าบริษัท)
+# SPEC.md: SEMed Snow Fest (office-snowman-village)
 
 ## 1. Tech Stack (100% Free Tier Architecture)
 

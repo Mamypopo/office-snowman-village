@@ -427,7 +427,7 @@ export default function Village() {
         <div className="frost-pill flex min-w-0 items-center gap-2 rounded-2xl px-3 py-1.5">
           <span className="text-2xl">☃️</span>
           <div className="min-w-0 leading-tight">
-            <h1 className="truncate font-display text-[15px] text-[var(--ink)] sm:text-lg">หมู่บ้านตุ๊กตาหิมะหน้าบริษัท</h1>
+            <h1 className="truncate font-display text-[15px] text-[var(--ink)] sm:text-lg">SEMed Snow Fest</h1>
             <p className="truncate text-[11px] text-slate-600">
               {snowmen.length} ตัว
               {milestone ? ` · อีก ${milestone.left} ตัวต้นไม้จะได้${milestone.label}` : " · ต้นคริสต์มาสเลเวลสูงสุดแล้ว 🎉"}
@@ -609,7 +609,7 @@ export default function Village() {
             aria-live="polite"
           >
             <div className="boot-snowman text-7xl drop-shadow-[0_8px_16px_rgba(0,0,0,.3)]">☃️</div>
-            <div className="font-display text-xl text-white [text-shadow:0_2px_6px_rgba(0,0,0,.35)]">กำลังปั้นหมู่บ้านหิมะ…</div>
+            <div className="font-display text-xl text-white [text-shadow:0_2px_6px_rgba(0,0,0,.35)]">กำลังเตรียมลานหิมะ…</div>
             <div className="flex gap-2" aria-hidden>
               {[0, 1, 2].map((i) => (
                 <span key={i} className="boot-dot h-2.5 w-2.5 rounded-full bg-white" style={{ animationDelay: `${i * 0.18}s` }} />

@@ -4,7 +4,7 @@ import { useMemo } from "react";
 
 /** แถบข่าววิ่งของซานต้า (ด้านล่างจอ) */
 export default function Ticker({ items }: { items: string[] }) {
-  const list = items.length ? items : ["🎄 ยินดีต้อนรับสู่หมู่บ้านตุ๊กตาหิมะหน้าบริษัท! ปั้นตุ๊กตาของคุณแล้วมาร่วมสงครามหิมะกัน"];
+  const list = items.length ? items : ["🎄 ยินดีต้อนรับสู่ SEMed Snow Fest! ปั้นตุ๊กตาหิมะของคุณแล้วมาร่วมสงครามหิมะกัน"];
   const text = list.join("     ❄     ");
   // ความเร็วคงที่ตามความยาวข้อความ
   const duration = useMemo(() => Math.max(25, text.length * 0.22), [text]);

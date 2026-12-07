@@ -34,7 +34,7 @@ export default function IdentityModal({
         }}
       >
         <div className="text-5xl">☃️</div>
-        <h2 className="mt-2 font-display text-2xl text-[var(--ink)]">ยินดีต้อนรับสู่หมู่บ้าน!</h2>
+        <h2 className="mt-2 font-display text-2xl text-[var(--ink)]">ยินดีต้อนรับสู่ SEMed Snow Fest!</h2>
         <p className="mt-1 text-sm text-slate-600">บอกชื่อเล่นกับแผนกหน่อย จะได้รู้ว่าใครปาหิมะใส่ใคร 😈</p>
         <div className="mt-5 space-y-2 text-left">
           <input className="field" placeholder="ชื่อเล่น" value={name} maxLength={40} autoFocus onChange={(e) => setName(e.target.value)} />
@@ -44,7 +44,7 @@ export default function IdentityModal({
           disabled={!ok}
           className="mt-5 w-full rounded-2xl bg-[var(--berry)] py-3 font-display text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
         >
-          เข้าหมู่บ้าน 🎄
+          เข้าร่วมงาน 🎄
         </button>
         {onCancel && (
           <button type="button" onClick={onCancel} className="mt-2 text-sm text-slate-500 hover:underline">

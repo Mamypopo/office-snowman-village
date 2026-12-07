@@ -31,7 +31,7 @@ export async function POST(req: NextRequest) {
     const { data: existing, error: exErr } = await db.from("snowmen").select("id, pos_x, pos_y, owner_uuid, status");
     if (exErr) throw exErr;
     if (existing?.some((s) => s.owner_uuid === owner_uuid))
-      return json({ error: "คุณมีตุ๊กตาหิมะในหมู่บ้านแล้ว (1 คน 1 ตัว)" }, 409);
+      return json({ error: "คุณปั้นตุ๊กตาหิมะไปแล้ว (1 คน 1 ตัว)" }, 409);
 
     const id = crypto.randomUUID();
     const path = `${id}.${isWebp ? "webp" : "png"}`;
@@ -48,7 +48,7 @@ export async function POST(req: NextRequest) {
     });
     if (error) {
       await db.storage.from("snowmen").remove([path]);
-      if (error.code === "23505") return json({ error: "คุณมีตุ๊กตาหิมะในหมู่บ้านแล้ว (1 คน 1 ตัว)" }, 409);
+      if (error.code === "23505") return json({ error: "คุณปั้นตุ๊กตาหิมะไปแล้ว (1 คน 1 ตัว)" }, 409);
       throw error;
     }
 
