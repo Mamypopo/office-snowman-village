@@ -8,7 +8,7 @@
  *         data-site="his"              ไม่บังคับ: ป้ายบอกว่ามาจากเว็บไหน
  *         data-target="#slot"          ไม่บังคับ: วาง pill/banner ไว้ใน element นี้ (ไม่ใส่ = วางตรงตำแหน่งแท็ก script)
  *
- * แบบ floating: เอาเมาส์ชี้แล้วมีหิมะบางๆ ตก และมีปุ่ม × ปิดได้ (ซ่อนเฉพาะหน้านั้น รีเฟรชหน้าแล้วปุ่มจะกลับมา ไม่เก็บข้อมูลอะไรในเครื่อง)
+ * แบบ floating: เอาเมาส์ชี้แล้วมีหิมะบางๆ ตก ชี้ค้างไว้หิมะจะเกาะปุ่มหนาขึ้นเรื่อยๆ และมีปุ่ม × ปิดได้ (ซ่อนเฉพาะหน้านั้น รีเฟรชหน้าแล้วปุ่มจะกลับมา ไม่เก็บข้อมูลอะไรในเครื่อง)
  *         async></script>
  *
  * ใช้ Shadow DOM จึงไม่ชนกับ CSS ของเว็บที่ฝัง และไม่ส่ง/เก็บข้อมูลอะไรออกไป
@@ -53,6 +53,12 @@
       ".wrap:hover .snow,.wrap:focus-within .snow{opacity:1}" +
       ".f{position:absolute;top:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(90,130,190,.55),0 0 3px rgba(90,130,190,.45);animation:fall linear infinite paused}" +
       ".wrap:hover .f,.wrap:focus-within .f{animation-play-state:running}" +
+      ".cap{position:absolute;left:50%;top:-11px;width:52px;height:19px;margin-left:-26px;pointer-events:none;border-radius:50% 50% 42% 42%/85% 85% 30% 30%;background:#fff;box-shadow:inset 0 -3px 0 #e4eefa;filter:drop-shadow(0 1.5px 1.5px rgba(60,100,160,.45));transform-origin:50% 100%;transform:scale(calc(.5 + var(--lv,0) * .5),var(--lv,0))}" +
+      ".cap:before,.cap:after{content:'';position:absolute;border-radius:50%;background:#fff}" +
+      ".cap:before{left:7px;top:-6px;width:20px;height:15px}" +
+      ".cap:after{right:8px;top:-4px;width:17px;height:13px}" +
+      ".label{position:relative}" +
+      ".label:before{content:'';position:absolute;left:12px;right:2px;top:0;height:calc(var(--lv,0) * 8px);background:linear-gradient(#fff,#fff) top/100% 45% no-repeat,radial-gradient(circle at 50% 0,#fff 4px,transparent 4.5px) 0 0/13px 100% repeat-x,radial-gradient(circle at 50% 0,#fff 6px,transparent 6.5px) 4px 0/23px 100% repeat-x;opacity:.95}" +
       "@keyframes fall{from{transform:translate(0,-6px)}50%{transform:translate(5px,64px)}to{transform:translate(-3px,134px)}}" +
       "@media (prefers-reduced-motion:reduce){.snow{display:none}}" +
       "@media print{.wrap{display:none}}",
@@ -80,7 +86,7 @@
 
   var HTML = {
     floating:
-      '<span class="label">SEMed Snow Fest 🎄</span><span class="ball" aria-hidden="true">☃️</span>',
+      '<span class="label">SEMed Snow Fest 🎄</span><span class="ball" aria-hidden="true">☃️<span class="cap"></span></span>',
     pill: '<span class="icon" aria-hidden="true">☃️</span>SEMed Snow Fest',
     banner:
       '<span class="snow"></span><span class="icon" aria-hidden="true">☃️</span>' +
@@ -130,6 +136,22 @@
         f.style.cssText = "left:" + k[0] + "%;width:" + k[1] + "px;height:" + k[1] + "px;animation-duration:" + k[2] + "s;animation-delay:-" + k[3] + "s;opacity:" + (k[1] > 3 ? 0.95 : 0.75);
         snow.appendChild(f);
       }
+      // ชี้ค้างไว้ หิมะจะค่อยๆ เกาะทับปุ่มหนาขึ้น (~8 วิเต็ม) เอาเมาส์ออกแล้วค่อยๆ ละลาย
+      var lv = 0, dir = 0, last = 0, raf = 0;
+      var tick = function (t) {
+        var dt = last ? Math.min(0.1, (t - last) / 1000) : 0;
+        last = t;
+        lv = Math.max(0, Math.min(1, lv + dir * dt / (dir > 0 ? 8 : 2.5)));
+        wrap.style.setProperty("--lv", lv.toFixed(3));
+        if ((dir > 0 && lv < 1) || (dir < 0 && lv > 0)) raf = requestAnimationFrame(tick);
+        else raf = last = 0;
+      };
+      var pile = function (d) {
+        dir = d;
+        if (!raf) raf = requestAnimationFrame(tick);
+      };
+      wrap.addEventListener("mouseenter", function () { pile(1); });
+      wrap.addEventListener("mouseleave", function () { pile(-1); });
       wrap.appendChild(a);
       wrap.appendChild(snow);
       wrap.appendChild(close);
