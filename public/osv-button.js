@@ -8,7 +8,7 @@
  *         data-site="his"              ไม่บังคับ: ป้ายบอกว่ามาจากเว็บไหน
  *         data-target="#slot"          ไม่บังคับ: วาง pill/banner ไว้ใน element นี้ (ไม่ใส่ = วางตรงตำแหน่งแท็ก script)
  *
- * แบบ floating มีปุ่ม × ปิดได้ (ซ่อนเฉพาะหน้านั้น รีเฟรชหน้าแล้วปุ่มจะกลับมา ไม่เก็บข้อมูลอะไรในเครื่อง)
+ * แบบ floating: เอาเมาส์ชี้แล้วมีหิมะบางๆ ตก และมีปุ่ม × ปิดได้ (ซ่อนเฉพาะหน้านั้น รีเฟรชหน้าแล้วปุ่มจะกลับมา ไม่เก็บข้อมูลอะไรในเครื่อง)
  *         async></script>
  *
  * ใช้ Shadow DOM จึงไม่ชนกับ CSS ของเว็บที่ฝัง และไม่ส่ง/เก็บข้อมูลอะไรออกไป
@@ -49,6 +49,12 @@
       ".label{max-width:0;overflow:hidden;white-space:nowrap;margin-right:-6px;padding:9px 0;border-radius:999px 0 0 999px;background:#1f2a44;color:#fff;font-size:14px;font-weight:700;transition:max-width .3s ease,padding .3s ease}" +
       "a:hover .label,a:focus-visible .label{max-width:220px;padding:9px 16px 9px 14px}" +
       "a:focus-visible .ball{outline:3px solid #f2c23a;outline-offset:3px}" +
+      ".snow{position:absolute;left:-14px;right:-14px;top:-64px;bottom:8px;z-index:2;overflow:hidden;pointer-events:none;opacity:0;transition:opacity .45s ease;-webkit-mask-image:linear-gradient(transparent,#000 22%,#000 72%,transparent);mask-image:linear-gradient(transparent,#000 22%,#000 72%,transparent)}" +
+      ".wrap:hover .snow,.wrap:focus-within .snow{opacity:1}" +
+      ".f{position:absolute;top:0;border-radius:50%;background:#fff;box-shadow:0 0 0 .5px rgba(90,130,190,.55),0 0 3px rgba(90,130,190,.45);animation:fall linear infinite paused}" +
+      ".wrap:hover .f,.wrap:focus-within .f{animation-play-state:running}" +
+      "@keyframes fall{from{transform:translate(0,-6px)}50%{transform:translate(5px,64px)}to{transform:translate(-3px,134px)}}" +
+      "@media (prefers-reduced-motion:reduce){.snow{display:none}}" +
       "@media print{.wrap{display:none}}",
     pill:
       ":host{all:initial;display:inline-block}" +
@@ -109,7 +115,23 @@
         e.stopPropagation();
         if (host.parentNode) host.parentNode.removeChild(host);
       });
+      // หิมะบางๆ ตกรอบปุ่มตอนเอาเมาส์ชี้ (ซ่อนไว้และหยุดนิ่งเมื่อไม่ได้ชี้)
+      var snow = document.createElement("span");
+      snow.className = "snow";
+      snow.setAttribute("aria-hidden", "true");
+      var FLAKES = [
+        [6, 3, 2.6, 0], [18, 2, 3.4, 1.1], [30, 4, 2.9, 0.4], [43, 2.5, 3.8, 1.9],
+        [55, 3, 3.1, 0.8], [67, 2, 3.5, 2.3], [78, 3.5, 2.7, 1.4], [90, 2.5, 3.3, 0.2],
+      ];
+      for (var i = 0; i < FLAKES.length; i++) {
+        var f = document.createElement("i");
+        var k = FLAKES[i];
+        f.className = "f";
+        f.style.cssText = "left:" + k[0] + "%;width:" + k[1] + "px;height:" + k[1] + "px;animation-duration:" + k[2] + "s;animation-delay:-" + k[3] + "s;opacity:" + (k[1] > 3 ? 0.95 : 0.75);
+        snow.appendChild(f);
+      }
       wrap.appendChild(a);
+      wrap.appendChild(snow);
       wrap.appendChild(close);
       root.appendChild(wrap);
     } else {
