@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { CLAY, glowTexture, SoftShadow } from "./soft";
 
@@ -122,61 +123,70 @@ export function Person({
       armR.current!.rotation.z = -0.2;
     }
   });
+  const g = personGeos(look);
   return (
     <group position={position} rotation={[0, rotY, 0]} scale={scale}>
+      {/* ตัว + ผ้าพันคอ + หัว + หน้า + หมวก รวมเป็นชิ้นเดียว (วาดครั้งเดียว แทน 9 ครั้ง) */}
       <group ref={body}>
-        {/* ตัว (เสื้อกันหนาวตัวป่อง) */}
-        <mesh position={[0, 0.42, 0]} castShadow>
-          <capsuleGeometry args={[0.22, 0.3, 8, 16]} />
-          <meshStandardMaterial color={look.jacket} {...CLAY} />
-        </mesh>
-        {/* ผ้าพันคอ */}
-        <mesh position={[0, 0.72, 0]} rotation={[Math.PI / 2, 0, 0]}>
-          <torusGeometry args={[0.15, 0.06, 10, 20]} />
-          <meshStandardMaterial color={look.hat} {...CLAY} />
-        </mesh>
-        {/* หัว */}
-        <mesh position={[0, 0.92, 0]} castShadow>
-          <sphereGeometry args={[0.2, 20, 16]} />
-          <meshStandardMaterial color={look.skin} {...CLAY} />
-        </mesh>
-        {[-0.07, 0.07].map((x) => (
-          <mesh key={x} position={[x, 0.95, 0.18]}>
-            <sphereGeometry args={[0.025, 8, 8]} />
-            <meshStandardMaterial color="#2b2a35" {...CLAY} />
-          </mesh>
-        ))}
-        {[-0.11, 0.11].map((x) => (
-          <mesh key={x} position={[x, 0.88, 0.16]} scale={[1, 0.6, 0.4]}>
-            <sphereGeometry args={[0.035, 8, 8]} />
-            <meshStandardMaterial color="#f29aa6" {...CLAY} />
-          </mesh>
-        ))}
-        {/* หมวกไหมพรม + ปอมปอม */}
-        <mesh position={[0, 1.0, 0]} scale={[1.05, 0.75, 1.05]}>
-          <sphereGeometry args={[0.2, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
-          <meshStandardMaterial color={look.hat} {...CLAY} />
-        </mesh>
-        <mesh position={[0, 1.17, 0]}>
-          <sphereGeometry args={[0.06, 12, 10]} />
-          <meshStandardMaterial color="#fbf7ef" {...CLAY} />
-        </mesh>
+        <mesh geometry={g.body} material={personMat()} castShadow />
         {/* แขน (หมุนรอบไหล่) */}
         <group ref={armL} position={[-0.22, 0.62, 0]}>
-          <mesh position={[0, -0.16, 0]}>
-            <capsuleGeometry args={[0.065, 0.22, 6, 10]} />
-            <meshStandardMaterial color={look.jacket} {...CLAY} />
-          </mesh>
+          <mesh geometry={g.arm} material={personMat()} position={[0, -0.16, 0]} />
         </group>
         <group ref={armR} position={[0.22, 0.62, 0]}>
-          <mesh position={[0, -0.16, 0]}>
-            <capsuleGeometry args={[0.065, 0.22, 6, 10]} />
-            <meshStandardMaterial color={look.jacket} {...CLAY} />
-          </mesh>
+          <mesh geometry={g.arm} material={personMat()} position={[0, -0.16, 0]} />
         </group>
       </group>
     </group>
   );
+}
+
+/* ---------- รูปทรงคน: รวมชิ้นส่วนเป็น geometry เดียว ใส่สีด้วย vertex color ---------- */
+
+let _personMat: THREE.MeshStandardMaterial | null = null;
+function personMat() {
+  return (_personMat ??= new THREE.MeshStandardMaterial({ vertexColors: true, ...CLAY }));
+}
+
+function painted(geo: THREE.BufferGeometry, color: string, pos: V3 = [0, 0, 0], rot: V3 = [0, 0, 0], scl: V3 = [1, 1, 1]) {
+  const m = new THREE.Matrix4().compose(
+    new THREE.Vector3(...pos),
+    new THREE.Quaternion().setFromEuler(new THREE.Euler(...rot)),
+    new THREE.Vector3(...scl),
+  );
+  geo.applyMatrix4(m);
+  const c = new THREE.Color(color);
+  const n = geo.attributes.position.count;
+  const arr = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) arr.set([c.r, c.g, c.b], i * 3);
+  geo.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+const _personCache = new Map<string, { body: THREE.BufferGeometry; arm: THREE.BufferGeometry }>();
+function personGeos(look: PersonLook) {
+  const key = `${look.jacket}|${look.hat}|${look.skin}`;
+  let g = _personCache.get(key);
+  if (!g) {
+    const parts = [
+      painted(new THREE.CapsuleGeometry(0.22, 0.3, 6, 14), look.jacket, [0, 0.42, 0]),
+      painted(new THREE.TorusGeometry(0.15, 0.06, 8, 18), look.hat, [0, 0.72, 0], [Math.PI / 2, 0, 0]),
+      painted(new THREE.SphereGeometry(0.2, 18, 14), look.skin, [0, 0.92, 0]),
+      painted(new THREE.SphereGeometry(0.025, 6, 6), "#2b2a35", [-0.07, 0.95, 0.18]),
+      painted(new THREE.SphereGeometry(0.025, 6, 6), "#2b2a35", [0.07, 0.95, 0.18]),
+      painted(new THREE.SphereGeometry(0.035, 6, 6), "#f29aa6", [-0.11, 0.88, 0.16], [0, 0, 0], [1, 0.6, 0.4]),
+      painted(new THREE.SphereGeometry(0.035, 6, 6), "#f29aa6", [0.11, 0.88, 0.16], [0, 0, 0], [1, 0.6, 0.4]),
+      painted(new THREE.SphereGeometry(0.2, 18, 12, 0, Math.PI * 2, 0, Math.PI / 2), look.hat, [0, 1.0, 0], [0, 0, 0], [1.05, 0.75, 1.05]),
+      painted(new THREE.SphereGeometry(0.06, 10, 8), "#fbf7ef", [0, 1.17, 0]),
+    ];
+    g = {
+      body: mergeGeometries(parts)!,
+      arm: painted(new THREE.CapsuleGeometry(0.065, 0.22, 4, 8), look.jacket),
+    };
+    parts.forEach((p) => p.dispose());
+    _personCache.set(key, g);
+  }
+  return g;
 }
 
 /* ------------------------------------------------------------------ */
@@ -429,7 +439,6 @@ export function Grandstand({
           )}
         </group>
       ))}
-      {night && <pointLight position={[0, backH + 1.5, 2]} color="#fff1d6" intensity={14} distance={12} decay={1.6} />}
     </group>
   );
 }

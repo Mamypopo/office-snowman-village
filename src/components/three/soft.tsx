@@ -4,6 +4,8 @@
  * ของใช้ร่วมสำหรับฉาก 3D สไตล์ดินปั้น (Cozy Clay / Miniature Diorama)
  * texture ไล่เฉดนุ่มๆ วาดด้วย canvas ไม่ต้องโหลดไฟล์ภายนอก
  */
+import { useEffect, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 
 const cache = new Map<string, THREE.Texture>();
@@ -191,3 +193,23 @@ export function SoftShadow({
 
 /** วัสดุดินปั้น: ด้าน ไม่มีโลหะ */
 export const CLAY = { roughness: 0.9, metalness: 0 } as const;
+
+/**
+ * อัปเดตเงาแบบเว้นเฟรม: เงาจาก directional light ต้องวาดฉากซ้ำอีกรอบทุกเฟรม
+ * ซึ่งหนักสำหรับการ์ดจอออนบอร์ด ส่วนใหญ่ฉากนิ่ง จึงอัปเดตทุก `every` เฟรมพอ (ตาแทบไม่เห็นต่าง)
+ */
+export function ThrottledShadows({ every = 2 }: { every?: number }) {
+  const n = useRef(0);
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.shadowMap.autoUpdate = false;
+    gl.shadowMap.needsUpdate = true;
+    return () => {
+      gl.shadowMap.autoUpdate = true;
+    };
+  }, [gl]);
+  useFrame(() => {
+    if (n.current++ % every === 0) gl.shadowMap.needsUpdate = true;
+  });
+  return null;
+}

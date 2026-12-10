@@ -5,7 +5,7 @@ import { Canvas, useFrame } from "@react-three/fiber";
 import { ContactShadows, RoundedBox } from "@react-three/drei";
 import * as THREE from "three";
 import { treeLevel } from "./ChristmasTree";
-import { CLAY, glowTexture, SoftShadow } from "./three/soft";
+import { CLAY, glowTexture, SoftShadow, ThrottledShadows } from "./three/soft";
 import { firTierGeometry } from "./three/fir";
 
 const LIGHT_COLORS = ["#ff8a95", "#ffd77a", "#8fd0ff", "#8fe3b0", "#ffaee0"];
@@ -364,7 +364,7 @@ export default function ChristmasTree3D({
         // ต้นไม้ถูกย่อ/ขยายด้วย CSS transform (ตามขนาดลาน + ซูม) ซึ่งไม่ทำให้เกิด resize event
         // → วัดขนาดจาก layout จริง (offsetSize) แล้วเพิ่ม dpr ตามซูมแทน ภาพจะคมและไม่โดนตัด
         resize={{ offsetSize: true }}
-        dpr={[1, Math.min(2.5, 2 * zoom)]}
+        dpr={[1, Math.min(2, 2 * zoom)]}
         gl={{ antialias: true, alpha: true }}
         camera={{ fov: 30, near: 0.5, far: 60, position: [0, 4.6, 16] }}
         onCreated={({ camera, gl }) => {
@@ -388,6 +388,7 @@ export default function ChristmasTree3D({
           shadow-camera-bottom={-2}
         />
         {night && <pointLight position={[0, 3, 3]} intensity={6} color="#ffb874" distance={8} />}
+        <ThrottledShadows />
         <Tree count={count} night={night} />
         <ContactShadows position={[0, 0.01, 0]} scale={9} far={4} blur={3} opacity={night ? 0.4 : 0.28} resolution={512} frames={1} color="#2a2f5c" />
       </Canvas>

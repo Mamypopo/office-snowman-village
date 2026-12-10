@@ -25,16 +25,15 @@ body {
 
 /* ---------- พื้นผิว ---------- */
 .frost {
-  background: linear-gradient(160deg, rgba(255, 255, 255, 0.93), rgba(232, 243, 252, 0.9));
+  /* ไม่ใช้ backdrop-filter: ฉาก 3D ข้างหลังขยับตลอด เบราว์เซอร์ต้องเบลอใหม่ทุกเฟรม ทำให้กระตุก */
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.97), rgba(232, 243, 252, 0.96));
   border: 1px solid rgba(255, 255, 255, 0.8);
   box-shadow: 0 20px 50px -12px rgba(11, 20, 48, 0.45), inset 0 1px 0 #fff;
-  backdrop-filter: blur(14px);
 }
 .frost-pill {
-  background: rgba(255, 255, 255, 0.82);
+  background: rgba(255, 255, 255, 0.92);
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow: 0 6px 18px -6px rgba(11, 20, 48, 0.35);
-  backdrop-filter: blur(10px);
 }
 .field {
   width: 100%;

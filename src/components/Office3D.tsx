@@ -5,7 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { ContactShadows, Instance, Instances, PerformanceMonitor, RoundedBox, Stars } from "@react-three/drei";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import * as THREE from "three";
-import { candyTexture, CLAY, glowTexture, snowTextures, SoftShadow, warmPoolTexture, windowTexture } from "./three/soft";
+import { candyTexture, CLAY, glowTexture, snowTextures, SoftShadow, ThrottledShadows, warmPoolTexture, windowTexture } from "./three/soft";
 import { Dog, Grandstand, Person, randomLook } from "./three/critters";
 import { firTierGeometry } from "./three/fir";
 
@@ -149,7 +149,7 @@ function Sparkles({ night }: { night: boolean }) {
   const groups = useMemo(() => {
     const r = rng(77);
     return [0, 1, 2].map(() => {
-      const n = 700;
+      const n = 350;
       const arr = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) {
         arr[i * 3] = -48 + r() * 96;
@@ -327,7 +327,7 @@ function LampPost({ position, night }: { position: V3; night: boolean }) {
       ))}
       {night && (
         <>
-          <pointLight position={[0, 2.8, 0]} color={WARM} intensity={9} distance={7.5} decay={1.6} />
+          {/* ไม่ใช้ pointLight ที่เสาไฟ: ทุกพื้นผิวต้องคำนวณแสงทุกดวงทุกพิกเซล (กลางคืนหนักมาก) ใช้วงแสงบนพื้น + แสงเรืองแทน */}
           <sprite position={[0, 2.95, 0]} scale={[2.2, 2.2, 1]}>
             <spriteMaterial map={glowTexture()} color="#ffc27e" transparent opacity={0.75} depthWrite={false} blending={THREE.AdditiveBlending} />
           </sprite>
@@ -401,36 +401,61 @@ function CandyCane({ position, rotY = 0, s = 1 }: { position: V3; rotY?: number;
 /* ไฟประดับ / ป้าย / ตึก                                                  */
 /* ------------------------------------------------------------------ */
 
+/** หลอดไฟประดับทั้งสาย: หลอด 1 ชุด + แสงเรือง 1 ชุด (instanced) แทนการวาดทีละดวง */
 function StringLights({ points, night }: { points: { p: THREE.Vector3; color: string; phase: number }[]; night: boolean }) {
-  const sprites = useRef<(THREE.Sprite | null)[]>([]);
+  const bulbs = useRef<THREE.InstancedMesh>(null);
+  const glows = useRef<THREE.InstancedMesh>(null);
+  const camera = useThree((s) => s.camera);
+  const base = useMemo(() => points.map((l) => new THREE.Color(l.color)), [points]);
+
+  useEffect(() => {
+    const o = new THREE.Object3D();
+    const b = bulbs.current;
+    if (b) {
+      points.forEach((l, i) => {
+        o.position.copy(l.p);
+        o.updateMatrix();
+        b.setMatrixAt(i, o.matrix);
+        b.setColorAt(i, base[i]);
+      });
+      b.instanceMatrix.needsUpdate = true;
+      if (b.instanceColor) b.instanceColor.needsUpdate = true;
+    }
+  }, [points, base, night]);
+
+  // กะพริบ: ปรับความสว่างสีของแต่ละแสง (blending แบบบวก → สีเข้มขึ้น = สว่างน้อยลง)
+  const tmp = useMemo(() => ({ c: new THREE.Color(), o: new THREE.Object3D() }), []);
   useFrame(({ clock }) => {
-    if (!night) return;
+    const g = glows.current;
+    if (!night || !g) return;
     const t = clock.elapsedTime;
+    // แผ่นแสงหันหน้าเข้ากล้องเสมอ
+    tmp.o.quaternion.copy(camera.quaternion);
+    tmp.o.scale.setScalar(0.9);
     points.forEach((l, i) => {
-      const s = sprites.current[i];
-      if (s) (s.material as THREE.SpriteMaterial).opacity = 0.3 + 0.45 * (0.5 + 0.5 * Math.sin(t * 2.2 + l.phase));
+      tmp.o.position.copy(l.p);
+      tmp.o.updateMatrix();
+      g.setMatrixAt(i, tmp.o.matrix);
+      const k = 0.3 + 0.45 * (0.5 + 0.5 * Math.sin(t * 2.2 + l.phase));
+      g.setColorAt(i, tmp.c.copy(base[i]).multiplyScalar(k));
     });
+    g.instanceMatrix.needsUpdate = true;
+    if (g.instanceColor) g.instanceColor.needsUpdate = true;
   });
+
   return (
     <group>
-      {points.map((l, i) => (
-        <group key={i} position={l.p}>
-          <mesh>
-            <sphereGeometry args={[0.11, 12, 12]} />
-            <meshStandardMaterial color={l.color} emissive={l.color} emissiveIntensity={night ? 1.6 : 0.1} {...CLAY} />
-          </mesh>
-          {night && (
-            <sprite
-              ref={(s) => {
-                sprites.current[i] = s;
-              }}
-              scale={[0.9, 0.9, 1]}
-            >
-              <spriteMaterial map={glowTexture()} color={l.color} transparent depthWrite={false} blending={THREE.AdditiveBlending} />
-            </sprite>
-          )}
-        </group>
-      ))}
+      <instancedMesh key={night ? "n" : "d"} ref={bulbs} args={[undefined, undefined, points.length]}>
+        <sphereGeometry args={[0.11, 10, 8]} />
+        {/* กลางคืนหลอดสว่างในตัว (ไม่รับแสง) / กลางวันเป็นหลอดสีธรรมดา */}
+        {night ? <meshBasicMaterial toneMapped={false} /> : <meshStandardMaterial {...CLAY} />}
+      </instancedMesh>
+      {night && (
+        <instancedMesh ref={glows} args={[undefined, undefined, points.length]} renderOrder={3}>
+          <planeGeometry args={[1, 1]} />
+          <meshBasicMaterial map={glowTexture()} transparent depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+        </instancedMesh>
+      )}
     </group>
   );
 }
@@ -802,7 +827,6 @@ function SemedBuilding({ night }: { night: boolean }) {
         <planeGeometry args={[4.8, 1.5]} />
         {night ? <meshBasicMaterial map={logoTex} transparent toneMapped={false} /> : <meshStandardMaterial map={logoTex} transparent {...CLAY} />}
       </mesh>
-      {night && <pointLight position={[4.2, 8.7, CLAD_Z + 1.4]} color="#ffcf6a" intensity={6} distance={6} decay={2} />}
 
       {/* หลังคาหิมะ */}
       <RoundedBox args={[W + 0.7, 0.9, 7.0 + CLAD_Z - FRONT]} radius={0.42} smoothness={6} position={[0, H + 0.2, (CLAD_Z - 4.2) / 2]} castShadow receiveShadow>
@@ -1191,7 +1215,8 @@ export default function Office3D({
   const P = night ? PALETTE.night : PALETTE.day;
   // ความละเอียด = ความคมจอจริง (สูงสุด 2) ถ้า FPS ตกค่อยลดลงได้นิดหน่อย แต่ไม่ต่ำกว่า 1 (ต่ำกว่านี้ภาพเบลอ)
   const [maxDpr] = useState(() => Math.min(2, Math.max(1, window.devicePixelRatio || 1)));
-  const minDpr = Math.max(1, maxDpr * 0.75);
+  // เครื่องไม่ไหว → ลดความคมได้ถึง 1 เท่า (ต่ำกว่านี้ภาพจะเบลอ)
+  const minDpr = 1;
   const [dpr, setDpr] = useState(maxDpr);
   return (
     <div className="absolute inset-0">
@@ -1218,6 +1243,7 @@ export default function Office3D({
           onDecline={() => setDpr((d) => Math.max(minDpr, +(d - 0.25).toFixed(2)))}
           onIncline={() => setDpr((d) => Math.min(maxDpr, +(d + 0.25).toFixed(2)))}
         />
+        <ThrottledShadows />
         <World night={night} treeAnchorY={treeAnchorY} />
         <ReadySignal onReady={onReady} />
       </Canvas>

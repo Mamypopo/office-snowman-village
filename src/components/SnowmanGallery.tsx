@@ -72,7 +72,7 @@ export default function SnowmanGallery({ snowmen, top3Ids, startId, onClose, onO
 
   return (
     <motion.div
-      className="fixed inset-0 z-[72] flex items-center justify-center bg-[#0b1430]/75 p-2 backdrop-blur-sm sm:p-4"
+      className="fixed inset-0 z-[72] flex items-center justify-center bg-[#0b1430]/80 p-2 sm:p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
