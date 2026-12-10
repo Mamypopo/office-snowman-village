@@ -5,7 +5,37 @@ import { motion } from "framer-motion";
 import { X } from "lucide-react";
 import type { PublicSnowman } from "@/lib/types";
 
+/** คะแนนศึกแผนก: หัวใจ 1 + ทำลาย 3 + สมาชิก 5 ต่อคน */
+const DEPT_SCORE = { like: 1, destroy: 3, member: 5 } as const;
+
+interface DeptRow {
+  name: string;
+  members: number;
+  likes: number;
+  destroyed: number;
+  score: number;
+  mine: boolean;
+}
+
+function deptRanking(snowmen: PublicSnowman[]): DeptRow[] {
+  const map = new Map<string, DeptRow>();
+  for (const s of snowmen) {
+    const name = (s.department || "").trim().replace(/\s+/g, " ") || "ไม่ระบุแผนก";
+    const key = name.toLowerCase();
+    const d = map.get(key) ?? { name, members: 0, likes: 0, destroyed: 0, score: 0, mine: false };
+    d.members += 1;
+    d.likes += s.likes_count;
+    d.destroyed += s.destroyed_count;
+    d.mine ||= s.is_mine;
+    map.set(key, d);
+  }
+  const rows = [...map.values()];
+  rows.forEach((d) => (d.score = d.likes * DEPT_SCORE.like + d.destroyed * DEPT_SCORE.destroy + d.members * DEPT_SCORE.member));
+  return rows.sort((a, b) => b.score - a.score || b.members - a.members);
+}
+
 const TABS = [
+  { key: "dept", title: "ศึกแผนก", emoji: "⚔️", unit: "แต้ม" },
   { key: "likes_count", title: "ขวัญใจมหาชน", emoji: "❤️", unit: "ไลก์" },
   { key: "destroyed_count", title: "จอมทำลายล้าง", emoji: "💥", unit: "ตัว" },
   { key: "times_melted", title: "กระสอบทรายประจำออฟฟิศ", emoji: "🥊", unit: "ครั้ง" },
@@ -20,16 +50,20 @@ export default function Leaderboard({
   onClose: () => void;
   onPick: (id: string) => void;
 }) {
-  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("likes_count");
+  const [tab, setTab] = useState<(typeof TABS)[number]["key"]>("dept");
   const cfg = TABS.find((t) => t.key === tab)!;
-  const rows = [...snowmen]
-    .filter((s) => s[tab] > 0)
-    .sort((a, b) => b[tab] - a[tab] || a.created_at.localeCompare(b.created_at))
-    .slice(0, 10);
+  const stat = tab === "dept" ? null : tab;
+  const rows = stat
+    ? [...snowmen]
+        .filter((s) => s[stat] > 0)
+        .sort((a, b) => b[stat] - a[stat] || a.created_at.localeCompare(b.created_at))
+        .slice(0, 10)
+    : [];
+  const depts = tab === "dept" ? deptRanking(snowmen) : [];
 
   return (
     <motion.div
-      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b1430]/60 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0b1430]/65 p-4"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -47,7 +81,7 @@ export default function Leaderboard({
             <X size={20} />
           </button>
         </div>
-        <div className="grid grid-cols-3 gap-1.5 p-4 pb-2">
+        <div className="grid grid-cols-4 gap-1.5 p-4 pb-2">
           {TABS.map((t) => (
             <button
               key={t.key}
@@ -61,7 +95,34 @@ export default function Leaderboard({
             </button>
           ))}
         </div>
-        <ol className="max-h-[55vh] space-y-1.5 overflow-y-auto px-4 pb-5">
+        {tab === "dept" && (
+          <ol className="max-h-[55vh] space-y-1.5 overflow-y-auto px-4 pb-5">
+            <li className="px-1 pb-1 text-center text-[11px] text-slate-500">
+              แต้ม = ❤️ หัวใจ ×{DEPT_SCORE.like} + 💥 ทำลาย ×{DEPT_SCORE.destroy} + ☃️ สมาชิก ×{DEPT_SCORE.member} · ชวนเพื่อนแผนกมาปั้นเยอะๆ!
+            </li>
+            {depts.length === 0 && <li className="py-8 text-center text-sm text-slate-500">ยังไม่มีแผนกไหนลงสนาม</li>}
+            {depts.map((d, i) => (
+              <li
+                key={d.name}
+                className={`flex items-center gap-3 rounded-2xl px-3 py-2.5 ${d.mine ? "bg-amber-50 ring-2 ring-amber-300" : "bg-white/75"}`}
+              >
+                <span className="w-7 text-center font-display text-lg text-slate-500">{i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-semibold text-[var(--ink)]">
+                    {d.name} {d.mine && <span className="text-xs text-amber-600">⭐ แผนกเรา</span>}
+                  </span>
+                  <span className="block text-xs text-slate-500">
+                    ☃️ {d.members} คน · ❤️ {d.likes} · 💥 {d.destroyed}
+                  </span>
+                </span>
+                <span className="font-display text-[var(--berry)]">
+                  {d.score} <span className="font-sans text-xs text-slate-500">แต้ม</span>
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+        <ol className={`max-h-[55vh] space-y-1.5 overflow-y-auto px-4 pb-5 ${tab === "dept" ? "hidden" : ""}`}>
           {rows.length === 0 && <li className="py-8 text-center text-sm text-slate-500">ยังไม่มีใครติดอันดับ เป็นคนแรกสิ!</li>}
           {rows.map((s, i) => (
             <li key={s.id}>
@@ -83,7 +144,7 @@ export default function Leaderboard({
                   </span>
                 </span>
                 <span className="font-display text-[var(--berry)]">
-                  {s[tab]} <span className="text-xs font-sans text-slate-500">{cfg.unit}</span>
+                  {stat ? s[stat] : 0} <span className="text-xs font-sans text-slate-500">{cfg.unit}</span>
                 </span>
               </button>
             </li>

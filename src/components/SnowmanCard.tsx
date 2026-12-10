@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { motion } from "framer-motion";
 import { Heart, HeartCrack, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
-import { ITEM_INFO, WEAPON_DAMAGE } from "@/lib/constants";
+import { ITEM_INFO, MITTEN_HEAL, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
 import DamagedSnowman from "./DamagedSnowman";
 
@@ -22,6 +22,8 @@ interface Props {
   onAttack: (w: WeaponType) => void;
   onRevive: (pin?: string) => Promise<boolean>;
   onShield: () => void;
+  /** ใช้ถุงมือปั้นหิมะเติม HP ตุ๊กตาตัวเอง */
+  onHeal: () => void;
   onRevenge: () => void;
   /** เปิดหน้าดูใกล้ๆ */
   onZoom: () => void;
@@ -32,7 +34,7 @@ interface Props {
 const REVIVE_TAPS = 3;
 
 export default function SnowmanCard({
-  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onShield, onRevenge, onZoom, onEdit,
+  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onShield, onHeal, onRevenge, onZoom, onEdit,
 }: Props) {
   const state = damageState(s);
   const hpPct = Math.max(0, (s.hp / s.max_hp) * 100);
@@ -62,7 +64,7 @@ export default function SnowmanCard({
 
   return (
     <motion.div
-      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0b1430]/40 p-3 backdrop-blur-[2px] sm:items-center"
+      className="fixed inset-0 z-[70] flex items-end justify-center bg-[#0b1430]/45 p-3 sm:items-center"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
@@ -146,12 +148,18 @@ export default function SnowmanCard({
                   </span>
                 </button>
               ) : (
-                inventory.extra_shield > 0 &&
-                !s.has_shield && (
-                  <button onClick={onShield} disabled={busy} className="btn-soft w-full justify-center py-2.5">
-                    🛡️ ใช้โล่น้ำแข็งสำรอง (มี {inventory.extra_shield})
-                  </button>
-                )
+                <>
+                  {inventory.mitten > 0 && s.hp < s.max_hp && (
+                    <button onClick={onHeal} disabled={busy} className="btn-soft w-full justify-center py-2.5">
+                      🧤 ปั้นหิมะเติม +{MITTEN_HEAL} HP (มี {inventory.mitten})
+                    </button>
+                  )}
+                  {inventory.extra_shield > 0 && !s.has_shield && (
+                    <button onClick={onShield} disabled={busy} className="btn-soft w-full justify-center py-2.5">
+                      🛡️ ใช้โล่น้ำแข็งสำรอง (มี {inventory.extra_shield})
+                    </button>
+                  )}
+                </>
               )}
               {s.revenge_target_id && (
                 <button

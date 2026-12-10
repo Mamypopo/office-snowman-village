@@ -35,6 +35,7 @@ export const keys = {
   like: (uuid: string, id: string, day: string) => `like:${uuid}:${id}:${day}`,
   inventory: (uuid: string) => `inventory:${uuid}`,
   santaClaim: (uuid: string) => `santa:claim:${uuid}`,
+  santaDaily: (uuid: string, day: string) => `santa:day:${uuid}:${day}`,
   pinFail: (id: string) => `pinfail:${id}`,
   editCooldown: (id: string) => `edit:cooldown:${id}`,
 };

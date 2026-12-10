@@ -62,7 +62,8 @@ export default function Village() {
   /** อัลบั้ม / ดูใกล้ๆ (startId = เปิดดูตัวนี้ทันที) */
   const [gallery, setGallery] = useState<{ startId: string | null } | null>(null);
   /** หน้าต่างเต็มจอบังฉากอยู่ → หยุดเรนเดอร์ 3D ให้เครื่องว่างไปทำงานอื่น */
-  const sceneHidden = studioOpen || !!gallery;
+  // หน้าต่างบังฉากอยู่ → หยุดวาดฉาก 3D (ภาพค้างเฟรมสุดท้าย) คืนแรงเครื่องให้หน้าต่างลื่นๆ
+  const sceneHidden = studioOpen || !!gallery || boardOpen || !!identityDraft || !!selectedId;
   /** ตุ๊กตาที่กำลังแก้ไขในสตูดิโอ (null = ปั้นใหม่) */
   const [editingId, setEditingId] = useState<string | null>(null);
   const [toast, setToast] = useState<Toast | null>(null);
@@ -402,6 +403,24 @@ export default function Village() {
     }
   };
 
+  const heal = async (s: PublicSnowman) => {
+    if (!identity) return;
+    setBusy(true);
+    try {
+      const r = await api<{ hp: number }>(`/api/snowmen/${s.id}/heal`, { method: "POST", json: { player_uuid: identity.uuid } });
+      const gained = r.hp - s.hp;
+      patchSnowman(s.id, { hp: r.hp });
+      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text: `🧤 +${gained}` } }));
+      showToast(`🧤 ปั้นหิมะเติมแล้ว! กลับมา ${r.hp} HP`);
+      void refresh();
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "เติมหิมะไม่สำเร็จ", "warn");
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const revenge = (s: PublicSnowman) => {
     const target = s.revenge_target_id;
     if (!target) return;
@@ -415,14 +434,15 @@ export default function Village() {
   const catchSanta = async () => {
     if (!identity) return;
     try {
-      const r = await api<{ item: SantaItem; inventory: Inventory }>("/api/santa", {
+      const r = await api<{ item: SantaItem; inventory: Inventory; santa_left?: number }>("/api/santa", {
         method: "POST",
         json: { player_uuid: identity.uuid, player_name: identity.name },
       });
       setData((d) => (d ? { ...d, inventory: r.inventory } : d));
       localStorage.setItem(INV_KEY, JSON.stringify(r.inventory));
       const info = ITEM_INFO[r.item];
-      showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}`, "boom");
+      const left = r.santa_left === undefined ? "" : r.santa_left > 0 ? ` (วันนี้รับได้อีก ${r.santa_left} ชิ้น)` : " (วันนี้ครบโควตาแล้ว)";
+      showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}${left}`, "boom");
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "ซานต้าหนีไปแล้ว!", "warn");
     }
@@ -470,7 +490,7 @@ export default function Village() {
           </div>
         </div>
         <div className="flex-1" />
-        {(inventory.hairdryer > 0 || inventory.hot_water > 0 || inventory.extra_shield > 0) && (
+        {(Object.keys(ITEM_INFO) as SantaItem[]).some((k) => inventory[k] > 0) && (
           <div className="frost-pill hidden items-center gap-2 rounded-2xl px-3 py-2 text-sm font-semibold sm:flex" title="ไอเทมลับจากซานต้า">
             {(Object.keys(ITEM_INFO) as SantaItem[]).map((k) =>
               inventory[k] > 0 ? (
@@ -725,6 +745,7 @@ export default function Village() {
             onAttack={(w) => attack(selected, w)}
             onRevive={(pin) => revive(selected, pin)}
             onShield={() => applyShield(selected)}
+            onHeal={() => heal(selected)}
             onRevenge={() => revenge(selected)}
             onZoom={() => {
               setSelectedId(null);

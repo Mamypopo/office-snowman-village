@@ -10,6 +10,17 @@ export const ATTACK_COOLDOWN_SEC = 30;
 export const POLL_INTERVAL_MS = 5000;
 export const SANTA_INTERVAL_MS = 90_000;
 export const SANTA_CLAIM_COOLDOWN_SEC = 60;
+/** รับของจากซานต้าได้สูงสุดต่อคนต่อวัน (กันคนนั่งเฝ้าจอสะสมของไม่จำกัด) */
+export const SANTA_DAILY_LIMIT = 8;
+/** ถุงมือปั้นหิมะ เติม HP เท่านี้ */
+export const MITTEN_HEAL = 40;
+/** โอกาสได้ของจากซานต้า (%) */
+export const SANTA_DROPS: [SantaItem, number][] = [
+  ["hairdryer", 35],
+  ["mitten", 25],
+  ["extra_shield", 25],
+  ["hot_water", 15],
+];
 
 export const TREE_LEVELS = { lights: 10, star: 25, gifts: 50 } as const;
 
@@ -17,9 +28,20 @@ export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: 
   hairdryer: { label: "ไดร์เป่าผม", emoji: "💨", desc: "เป่าลด 60 HP" },
   hot_water: { label: "ถังน้ำร้อน", emoji: "♨️", desc: "สาดลด 100 HP ทีเดียวจอด" },
   extra_shield: { label: "โล่น้ำแข็งสำรอง", emoji: "🛡️", desc: "เติมเกราะให้ตุ๊กตาตัวเอง" },
+  mitten: { label: "ถุงมือปั้นหิมะ", emoji: "🧤", desc: "ปั้นหิมะเติมตุ๊กตาตัวเอง +40 HP" },
 };
 
-export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0 };
+export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0 };
+
+/** สุ่มของจากซานต้าตามตาราง SANTA_DROPS */
+export function rollSantaItem(rand: () => number = Math.random): SantaItem {
+  let n = rand() * 100;
+  for (const [item, w] of SANTA_DROPS) {
+    n -= w;
+    if (n < 0) return item;
+  }
+  return "hairdryer";
+}
 
 /** พื้นที่ห้ามวางตุ๊กตา: แถบกลางลานทั้งแนว (ต้นคริสต์มาส + โพเดียม Top 3 + ทางเดินเข้าตึก) เป็นเปอร์เซ็นต์ของลาน */
 export const TREE_ZONE = { x1: 34, x2: 66, y1: 0, y2: 100 };

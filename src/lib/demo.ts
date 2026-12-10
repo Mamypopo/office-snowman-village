@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, pickPosition, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, rollSantaItem, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -467,7 +467,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     return { ok: true, image_url: s.image_url };
   }
 
-  const m = url.pathname.match(/^\/api\/snowmen\/([^/]+)\/(attack|like|revive|shield)$/);
+  const m = url.pathname.match(/^\/api\/snowmen\/([^/]+)\/(attack|like|revive|shield|heal)$/);
   if (m) {
     const s = find(m[1]);
     const player = body.player_uuid;
@@ -531,6 +531,17 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
           identity: viaPin ? { uuid: s.owner_uuid, name: s.owner_name, dept: s.department } : undefined,
         };
       }
+      case "heal": {
+        if (s.owner_uuid !== player) fail("เติมหิมะได้เฉพาะตุ๊กตาตัวเอง", 403);
+        if (s.status === "MELTED") fail("ละลายไปแล้ว ต้องกู้ชีพก่อนนะ", 400);
+        if (s.hp >= s.max_hp) fail("ตุ๊กตาเลือดเต็มอยู่แล้ว เก็บถุงมือไว้ก่อน", 400);
+        const bag = inv(player);
+        if (!bag.mitten) fail("คุณไม่มีถุงมือปั้นหิมะ", 400);
+        bag.mitten -= 1;
+        s.hp = Math.min(s.max_hp, s.hp + MITTEN_HEAL);
+        pushTicker(`🧤 ${s.owner_name} ปั้นหิมะเติมตุ๊กตาจนแข็งแรง กลับมา ${s.hp} HP!`);
+        return { hp: s.hp };
+      }
       case "shield": {
         if (s.owner_uuid !== player) fail("ใส่โล่ได้เฉพาะตุ๊กตาตัวเอง", 403);
         if (s.status === "MELTED") fail("กู้ชีพตุ๊กตาก่อนแล้วค่อยใส่โล่", 400);
@@ -549,8 +560,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     const player = body.player_uuid;
     if ((state.santaClaim.get(player) ?? 0) > Date.now()) fail("ซานต้าเพิ่งให้ของคุณไป รอรอบหน้านะ 🎅", 429);
     state.santaClaim.set(player, Date.now() + 10_000);
-    const n = Math.random() * 100;
-    const item: SantaItem = n < 45 ? "hairdryer" : n < 80 ? "extra_shield" : "hot_water";
+    const item: SantaItem = rollSantaItem();
     inv(player)[item] += 1;
     const info = ITEM_INFO[item];
     pushTicker(`🎅 ${body.player_name || "ใครบางคน"} คว้าซานต้าทัน ได้ ${info.emoji} ${info.label}!`);

@@ -32,7 +32,7 @@ export interface VillageResponse {
 }
 
 export type WeaponType = "snowball" | "hairdryer" | "hot_water";
-export type SantaItem = "hairdryer" | "hot_water" | "extra_shield";
+export type SantaItem = "hairdryer" | "hot_water" | "extra_shield" | "mitten";
 export type Inventory = Record<SantaItem, number>;
 
 export interface Identity {
