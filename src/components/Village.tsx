@@ -16,7 +16,7 @@ import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
-import { depthScale, EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS, resolveLayout } from "@/lib/constants";
+import { DEFENSE_ITEMS, depthScale, EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS, resolveLayout } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
@@ -434,14 +434,19 @@ export default function Village() {
   const catchSanta = async () => {
     if (!identity) return;
     try {
-      const r = await api<{ item: SantaItem; inventory: Inventory; santa_left?: number }>("/api/santa", {
+      const r = await api<{ item: SantaItem; inventory: Inventory; defense_left?: number }>("/api/santa", {
         method: "POST",
         json: { player_uuid: identity.uuid, player_name: identity.name },
       });
       setData((d) => (d ? { ...d, inventory: r.inventory } : d));
       localStorage.setItem(INV_KEY, JSON.stringify(r.inventory));
       const info = ITEM_INFO[r.item];
-      const left = r.santa_left === undefined ? "" : r.santa_left > 0 ? ` (วันนี้รับได้อีก ${r.santa_left} ชิ้น)` : " (วันนี้ครบโควตาแล้ว)";
+      const dl = r.defense_left;
+      const left =
+        dl === undefined ? ""
+        : DEFENSE_ITEMS.includes(r.item) ? ` (วันนี้ได้ของป้องกันอีก ${dl} ชิ้น)`
+        : dl === 0 ? " (ของป้องกันวันนี้ครบแล้ว ซานต้าแจกแต่อาวุธ)"
+        : "";
       showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}${left}`, "boom");
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "ซานต้าหนีไปแล้ว!", "warn");
@@ -580,7 +585,8 @@ export default function Village() {
             {top3.length > 0 && (
               <div
                 className="absolute left-1/2 flex items-end gap-1"
-                style={{ top: "80%", transform: `translate(-50%, -100%) scale(${ys})`, transformOrigin: "50% 100%", zIndex: zOf(80) }}
+                // ชิดขอบล่างติดแถบข่าว ใกล้จอที่สุด และขยายใหญ่กว่าตุ๊กตาบนลานให้เด่นแบบแท่นรับรางวัลจริง
+                style={{ top: "100%", transform: `translate(-50%, -100%) scale(${1.7 * ys})`, transformOrigin: "50% 100%", zIndex: zOf(100) }}
               >
                 {podiumOrder.map((s, i) => {
                   const rank = i === 1 ? 1 : i === 0 ? 2 : 3;

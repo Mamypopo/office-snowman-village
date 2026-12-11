@@ -10,8 +10,13 @@ export const ATTACK_COOLDOWN_SEC = 30;
 export const POLL_INTERVAL_MS = 5000;
 export const SANTA_INTERVAL_MS = 90_000;
 export const SANTA_CLAIM_COOLDOWN_SEC = 60;
-/** รับของจากซานต้าได้สูงสุดต่อคนต่อวัน (กันคนนั่งเฝ้าจอสะสมของไม่จำกัด) */
-export const SANTA_DAILY_LIMIT = 8;
+/**
+ * ของจากซานต้ารับได้ไม่จำกัด แต่ของสายป้องกัน (ถุงมือ + โล่) รวมกันได้วันละเท่านี้ต่อคน
+ * กันคนเปิดจอค้างสะสมเลือด/เกราะจนตุ๊กตาไม่มีวันละลาย ครบแล้วซานต้าจะสุ่มแต่อาวุธ
+ */
+export const SANTA_DEFENSE_DAILY = 8;
+/** ของสายป้องกัน (นับโควตารายวัน) */
+export const DEFENSE_ITEMS: SantaItem[] = ["mitten", "extra_shield"];
 /** ถุงมือปั้นหิมะ เติม HP เท่านี้ */
 export const MITTEN_HEAL = 40;
 /** โอกาสได้ของจากซานต้า (%) */
@@ -33,10 +38,11 @@ export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: 
 
 export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0 };
 
-/** สุ่มของจากซานต้าตามตาราง SANTA_DROPS */
-export function rollSantaItem(rand: () => number = Math.random): SantaItem {
-  let n = rand() * 100;
-  for (const [item, w] of SANTA_DROPS) {
+/** สุ่มของจากซานต้าตามตาราง SANTA_DROPS (attackOnly = ตัดของสายป้องกันออก แล้วสุ่มตามสัดส่วนที่เหลือ) */
+export function rollSantaItem(rand: () => number = Math.random, attackOnly = false): SantaItem {
+  const table = attackOnly ? SANTA_DROPS.filter(([i]) => !DEFENSE_ITEMS.includes(i)) : SANTA_DROPS;
+  let n = rand() * table.reduce((a, [, w]) => a + w, 0);
+  for (const [item, w] of table) {
     n -= w;
     if (n < 0) return item;
   }

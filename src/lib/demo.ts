@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, rollSantaItem, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, DEFENSE_ITEMS, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, rollSantaItem, SANTA_DEFENSE_DAILY, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -234,6 +234,7 @@ const state = {
   inventory: new Map<string, Inventory>(),
   cooldown: new Map<string, number>(),
   santaClaim: new Map<string, number>(),
+  santaDefense: new Map<string, number>(),
   likes: new Set<string>(),
 };
 
@@ -560,11 +561,16 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     const player = body.player_uuid;
     if ((state.santaClaim.get(player) ?? 0) > Date.now()) fail("ซานต้าเพิ่งให้ของคุณไป รอรอบหน้านะ 🎅", 429);
     state.santaClaim.set(player, Date.now() + 10_000);
-    const item: SantaItem = rollSantaItem();
+    let item: SantaItem = rollSantaItem();
+    let used = state.santaDefense.get(player) ?? 0;
+    if (DEFENSE_ITEMS.includes(item)) {
+      if (used >= SANTA_DEFENSE_DAILY) item = rollSantaItem(Math.random, true);
+      else state.santaDefense.set(player, ++used);
+    }
     inv(player)[item] += 1;
     const info = ITEM_INFO[item];
     pushTicker(`🎅 ${body.player_name || "ใครบางคน"} คว้าซานต้าทัน ได้ ${info.emoji} ${info.label}!`);
-    return { item, inventory: { ...inv(player) } };
+    return { item, inventory: { ...inv(player) }, defense_left: Math.max(0, SANTA_DEFENSE_DAILY - used) };
   }
 
   return fail(`โหมดตัวอย่างไม่รองรับ ${path}`, 404);
