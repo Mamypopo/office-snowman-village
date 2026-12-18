@@ -124,13 +124,39 @@ function analyse(img: HTMLImageElement): Art {
   return { img, alpha, bbox: { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }, edges };
 }
 
+/** ภาพที่โหลด+วิเคราะห์เสร็จแล้ว (อ่านแบบ sync ได้ ใช้ตรวจว่าคลิกโดนเนื้อตุ๊กตาจริงไหม) */
+const artReady = new Map<string, Art>();
+
+/**
+ * จุด (u, v) ในกรอบภาพ (0..1 จากซ้ายบน) ทึบหรือไม่ โดยเผื่อรัศมีรอบๆ นิดหน่อยให้คลิกง่าย
+ * คืน null ถ้ายังไม่รู้ (ภาพยังไม่โหลด หรืออ่านพิกเซลไม่ได้)
+ */
+export function artHitAt(url: string, u: number, v: number, pad = 8): boolean | null {
+  const art = artReady.get(url);
+  if (!art?.alpha) return null;
+  const cx = Math.round(u * W), cy = Math.round(v * H);
+  for (let dy = -pad; dy <= pad; dy += 2)
+    for (let dx = -pad; dx <= pad; dx += 2) {
+      const x = cx + dx, y = cy + dy;
+      if (x >= 0 && y >= 0 && x < W && y < H && art.alpha[y * W + x] > 40) return true;
+    }
+  return false;
+}
+
+/** จุดกึ่งกลางเนื้อตุ๊กตาในกรอบภาพ (0..1) ใช้หาตัวที่ใกล้จุดคลิกที่สุด */
+export function artCenter(url: string): { u: number; v: number } | null {
+  const b = artReady.get(url)?.bbox;
+  return b ? { u: (b.x + b.w / 2) / W, v: (b.y + b.h / 2) / H } : null;
+}
+
 function loadArt(url: string) {
   let p = artCache.get(url);
   if (!p) {
     const local = url.startsWith("data:") || url.startsWith("blob:");
     p = loadImg(url, !local)
       .catch(() => loadImg(url, false))
-      .then(analyse);
+      .then(analyse)
+      .then((a) => (artReady.set(url, a), a));
     p.catch(() => artCache.delete(url));
     artCache.set(url, p);
   }

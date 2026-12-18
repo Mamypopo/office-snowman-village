@@ -8,7 +8,8 @@ import ChristmasTree, { nextMilestone } from "./ChristmasTree";
 import Snowfall from "./Snowfall";
 import Santa from "./Santa";
 import Ticker from "./Ticker";
-import SnowmanSprite, { type HitFx } from "./SnowmanSprite";
+import SnowmanSprite, { damageState, type HitFx } from "./SnowmanSprite";
+import { artCenter, artHitAt } from "./DamagedSnowman";
 import SnowmanCard from "./SnowmanCard";
 import SnowmanStudio from "./SnowmanStudio";
 import SnowmanGallery from "./SnowmanGallery";
@@ -477,6 +478,44 @@ export default function Village() {
   /** ขนาดลานจริงบนจอ (รวมซูม) */
   const ys = yardScale;
   const spriteWidth = (s: PublicSnowman) => SPRITE_BASE * ys * depthScale(posOf(s).y);
+  /**
+   * กรอบคลิกของตุ๊กตาเป็นสี่เหลี่ยม (รวมส่วนโปร่งใสรอบตัว) ตัวที่ยืนหน้าจึงบังตัวหลังทั้งที่มองเห็นตัวหลังอยู่
+   * → ดูทุกตัวที่ซ้อนอยู่ใต้เมาส์ (บนสุดก่อน) แล้วเลือกตัวแรกที่จุดนั้นเป็นเนื้อตุ๊กตาจริง
+   *   ไม่โดนเนื้อตัวไหนเลย → เลือกตัวที่กลางตัวใกล้จุดคลิกที่สุด
+   */
+  const pickSnowman = (e: React.MouseEvent) => {
+    const btns = document
+      .elementsFromPoint(e.clientX, e.clientY)
+      .map((el) => el.closest<HTMLElement>("[data-snowman-id]"))
+      .filter((el, i, a): el is HTMLElement => !!el && a.indexOf(el) === i && !!yardRef.current?.contains(el));
+    if (btns.length < 2) return; // ไม่ซ้อนกัน ปล่อยให้ปุ่มจัดการเอง
+    let best: string | null = null;
+    let bestDist = Infinity;
+    for (const el of btns) {
+      const id = el.dataset.snowmanId!;
+      const sm = snowmen.find((x) => x.id === id);
+      if (!sm) continue;
+      const r = el.getBoundingClientRect();
+      const u = (e.clientX - r.left) / r.width;
+      const v = (e.clientY - r.top) / r.height;
+      // ป้ายชื่อใต้ตัว / แถบเลือดเหนือหัว นับว่าโดนตัวนั้น
+      const hit = v < 0 || v > 1 ? true : damageState(sm) === "melted" ? v > 0.45 : artHitAt(sm.image_url, u, v);
+      if (hit !== false) {
+        best = id;
+        break;
+      }
+      const c = artCenter(sm.image_url) ?? { u: 0.5, v: 0.55 };
+      const dist = Math.hypot((u - c.u) * r.width, (v - c.v) * r.height);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = id;
+      }
+    }
+    if (best) {
+      e.stopPropagation();
+      setSelectedId(best);
+    }
+  };
   const podiumOrder = [top3[1], top3[0], top3[2]];
   const podiumH = [52, 74, 38];
 
@@ -572,7 +611,7 @@ export default function Village() {
             <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} onReady={onSceneReady} paused={sceneHidden} />
           </div>
 
-          <div ref={yardRef} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
+          <div ref={yardRef} onClickCapture={pickSnowman} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
             {/* ต้นคริสต์มาส */}
             <div
               className="absolute left-1/2"
