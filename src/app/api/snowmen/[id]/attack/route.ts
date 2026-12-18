@@ -12,18 +12,20 @@ type AttackResult = {
   owner_name?: string;
   snowman_name?: string;
   shields?: number;
+  /** จำนวนชั้นโล่ที่คบเพลิงเผาทิ้ง */
+  burned?: number;
 };
 
 function tickerMessage(attacker: string, weapon: WeaponType, r: AttackResult) {
   const victim = `ตุ๊กตาของ ${r.owner_name}`;
   if (r.result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (r.result === "MELTED") {
-    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ละลายคาที่!`;
+    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${r.burned ? ` เผาโล่ ${r.burned} ชั้นวอดวาย` : ""} ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
-  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ เหลือ ${r.hp} HP!`;
+  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${r.burned ? ` เผาโล่ ${r.burned} ชั้นวอดวาย` : ""} เหลือ ${r.hp} HP!`;
   if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${r.hp} HP!`;
   if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${r.hp} HP!`;
   return null; // ปาหิมะธรรมดาไม่ต้องขึ้นข่าวทุกครั้ง

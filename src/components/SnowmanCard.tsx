@@ -28,7 +28,7 @@ interface Props {
   /** เล่นมินิเกมจบ: ขอคืนชีพ */
   onReviveGame: () => Promise<boolean>;
   onShield: () => void;
-  /** ใช้ถุงมือปั้นหิมะเติม HP ตุ๊กตาตัวเอง */
+  /** ใช้ถุงมือปั้นหิมะเติม HP (ตัวเอง หรือช่วยเพื่อน) */
   onHeal: () => void;
   onRevenge: () => void;
   /** โจมตีไม่ได้เพราะอะไร (null = ได้): ยังไม่ได้ปั้นตุ๊กตา / ตุ๊กตาตัวเองละลายอยู่ */
@@ -190,6 +190,11 @@ export default function SnowmanCard({
                   <Heart size={18} fill="currentColor" /> ส่งหัวใจ
                 </button>
               )}
+              {state !== "melted" && inventory.mitten > 0 && s.hp < s.max_hp && (
+                <button onClick={onHeal} disabled={busy} className="btn-soft w-full justify-center py-2">
+                  🤝 ใช้ถุงมือช่วยเติม +{MITTEN_HEAL} HP (มี {inventory.mitten})
+                </button>
+              )}
               {state !== "melted" && attackBlock && (
                 <div className="rounded-2xl bg-amber-50 px-3 py-2.5 text-center text-sm text-amber-900">
                   {attackBlock === "no_snowman"
@@ -220,7 +225,7 @@ export default function SnowmanCard({
                         <span className="text-[10px] font-normal text-slate-500">
                           {isSnow
                             ? cooldownLeft > 0 ? `รอ ${cooldownLeft} วิ` : `-${WEAPON_DAMAGE[w]} HP`
-                            : `มี ${count ?? 0} · -${WEAPON_DAMAGE[w]}${PIERCE_WEAPONS.includes(w) ? " ทะลุโล่" : ""}`}
+                            : `มี ${count ?? 0} · -${WEAPON_DAMAGE[w]}${PIERCE_WEAPONS.includes(w) ? " เผาโล่" : ""}`}
                         </span>
                       </button>
                     );

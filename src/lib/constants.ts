@@ -7,7 +7,7 @@ export const WEAPON_DAMAGE: Record<WeaponType, number> = {
   fire: 40,
 };
 
-/** อาวุธที่ทะลุโล่ (โดนเนื้อตรงๆ และโล่ไม่แตก) */
+/** อาวุธที่เผาโล่ทิ้งทุกชั้น แล้วโดนเนื้อเต็มๆ (คบเพลิง) */
 export const PIERCE_WEAPONS: WeaponType[] = ["fire"];
 /** โล่ซ้อนได้สูงสุดกี่ชั้น */
 export const MAX_SHIELDS = 3;
@@ -34,8 +34,8 @@ export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: 
   hairdryer: { label: "ไดร์เป่าผม", emoji: "💨", desc: "เป่าลด 60 HP" },
   hot_water: { label: "ถังน้ำร้อน", emoji: "♨️", desc: "สาดลด 100 HP ทีเดียวจอด" },
   extra_shield: { label: "โล่น้ำแข็งสำรอง", emoji: "🛡️", desc: "เติมโล่ให้ตุ๊กตาตัวเอง ซ้อนได้ 3 ชั้น" },
-  mitten: { label: "ถุงมือปั้นหิมะ", emoji: "🧤", desc: "ปั้นหิมะเติมตุ๊กตาตัวเอง +40 HP" },
-  fire: { label: "คบเพลิง", emoji: "🔥", desc: "ลนทะลุโล่ ลด 40 HP (โล่ไม่แตก)" },
+  mitten: { label: "ถุงมือปั้นหิมะ", emoji: "🧤", desc: "เติม +40 HP ให้ตุ๊กตาตัวเอง หรือช่วยเพื่อนก็ได้" },
+  fire: { label: "คบเพลิง", emoji: "🔥", desc: "เผาโล่ทิ้งทุกชั้น แล้วลด 40 HP" },
   rocket: { label: "จรวดหิมะถล่มลาน", emoji: "🚀", desc: "ยิงใส่จุดไหนก็ได้บนลาน โดนทุกตัวในวง -35 ถึง -70 HP" },
 };
 

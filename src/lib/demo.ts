@@ -357,6 +357,10 @@ function applyAttack(s: Row, weapon: WeaponType, attackerUuid: string, attackerN
     s.has_shield = s.shields > 0;
     return { result: "SHIELD_BROKEN" as const, hp: s.hp, shields: s.shields };
   }
+  // คบเพลิง: เผาโล่ทิ้งทุกชั้น แล้วโดนเนื้อเต็มๆ
+  const burned = PIERCE_WEAPONS.includes(weapon) ? s.shields : 0;
+  s.shields -= burned;
+  s.has_shield = s.shields > 0;
   s.hp = Math.max(s.hp - WEAPON_DAMAGE[weapon], 0);
   s.last_attacker_name = attackerName;
   s.last_attacker_uuid = attackerUuid;
@@ -365,21 +369,21 @@ function applyAttack(s: Row, weapon: WeaponType, attackerUuid: string, attackerN
     s.times_melted += 1;
     const atk = state.rows.find((x) => x.owner_uuid === attackerUuid);
     if (atk) atk.destroyed_count += 1;
-    return { result: "MELTED" as const, hp: 0 };
+    return { result: "MELTED" as const, hp: 0, shields: s.shields, burned };
   }
-  return { result: "HIT" as const, hp: s.hp };
+  return { result: "HIT" as const, hp: s.hp, shields: s.shields, burned };
 }
 
-function tickerFor(attacker: string, weapon: WeaponType, result: string, s: Row, hp: number) {
+function tickerFor(attacker: string, weapon: WeaponType, result: string, s: Row, hp: number, burned = 0) {
   const victim = `ตุ๊กตาของ ${s.owner_name}`;
   if (result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (result === "MELTED") {
-    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ละลายคาที่!`;
+    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${burned ? ` เผาโล่ ${burned} ชั้นวอดวาย` : ""} ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
-  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ เหลือ ${hp} HP!`;
+  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${burned ? ` เผาโล่ ${burned} ชั้นวอดวาย` : ""} เหลือ ${hp} HP!`;
   if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${hp} HP!`;
   if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${hp} HP!`;
   return null;
@@ -534,7 +538,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
           bag[weapon] -= 1;
         }
         const res = applyAttack(s, weapon, player, name);
-        const msg = tickerFor(name, weapon, res.result, s, res.hp);
+        const msg = tickerFor(name, weapon, res.result, s, res.hp, "burned" in res ? res.burned : 0);
         if (msg) pushTicker(msg);
         return {
           ...res,
@@ -588,14 +592,18 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
         return { ok: true, pos_x: s.pos_x, pos_y: s.pos_y, cooldown: MOVE_COOLDOWN_SEC };
       }
       case "heal": {
-        if (s.owner_uuid !== player) fail("เติมหิมะได้เฉพาะตุ๊กตาตัวเอง", 403);
         if (s.status === "MELTED") fail("ละลายไปแล้ว ต้องกู้ชีพก่อนนะ", 400);
         if (s.hp >= s.max_hp) fail("ตุ๊กตาเลือดเต็มอยู่แล้ว เก็บถุงมือไว้ก่อน", 400);
         const bag = inv(player);
         if (!bag.mitten) fail("คุณไม่มีถุงมือปั้นหิมะ", 400);
         bag.mitten -= 1;
+        const before = s.hp;
         s.hp = Math.min(s.max_hp, s.hp + MITTEN_HEAL);
-        pushTicker(`🧤 ${s.owner_name} ปั้นหิมะเติมตุ๊กตาจนแข็งแรง กลับมา ${s.hp} HP!`);
+        pushTicker(
+          s.owner_uuid !== player
+            ? `🤝 ${body.player_name || "ใครบางคน"} ปั้นหิมะช่วยตุ๊กตาของ ${s.owner_name} +${s.hp - before} HP กลับมา ${s.hp} HP!`
+            : `🧤 ${s.owner_name} ปั้นหิมะเติมตุ๊กตาจนแข็งแรง กลับมา ${s.hp} HP!`,
+        );
         return { hp: s.hp };
       }
       case "shield": {

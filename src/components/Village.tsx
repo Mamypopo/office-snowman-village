@@ -43,6 +43,8 @@ type AttackResp = {
   owner_name: string;
   /** โล่ที่เหลือหลังโดน */
   shields?: number;
+  /** จำนวนชั้นโล่ที่คบเพลิงเผาทิ้ง */
+  burned?: number;
 };
 
 /** โหมดเลือกจุดบนลาน: ย้ายที่ยืนตุ๊กตาตัวเอง / เล็งจรวด */
@@ -420,7 +422,7 @@ export default function Village() {
       const text =
         r.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!"
         : r.result === "MELTED" ? "💧 ละลาย!"
-        : weapon === "fire" && s.shields > 0 ? `🔥 ทะลุโล่! -${r.damage}`
+        : weapon === "fire" && (r.burned ?? s.shields) > 0 ? `🔥 เผาโล่ ${r.burned ?? s.shields} ชั้น! -${r.damage}`
         : `-${r.damage}`;
       setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text, impact: r.result !== "SHIELD_BROKEN" } }));
       patchSnowman(s.id, {
@@ -434,6 +436,7 @@ export default function Village() {
         const left = r.shields ?? Math.max(0, s.shields - 1);
         showToast(left > 0 ? `🛡️ โล่แตก 1 ชั้น! ${s.owner_name} ยังเหลือโล่อีก ${left} ชั้น` : `🛡️ ${s.owner_name} มีโล่! ทำโล่แตกแล้ว ปาอีกรอบ!`, "warn");
       }
+      else if (r.burned) showToast(`🔥 เผาโล่ ${r.burned} ชั้นวอดวาย! ${s.owner_name} เหลือ ${r.hp} HP`, "boom");
       else showToast(`โดนเต็มๆ! ${s.owner_name} เหลือ ${r.hp} HP`);
       void refresh();
     } catch (e) {
@@ -562,11 +565,15 @@ export default function Village() {
     if (!identity) return;
     setBusy(true);
     try {
-      const r = await api<{ hp: number }>(`/api/snowmen/${s.id}/heal`, { method: "POST", json: { player_uuid: identity.uuid } });
+      const r = await api<{ hp: number }>(`/api/snowmen/${s.id}/heal`, {
+        method: "POST",
+        json: { player_uuid: identity.uuid, player_name: identity.name },
+      });
       const gained = r.hp - s.hp;
       patchSnowman(s.id, { hp: r.hp });
-      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text: `🧤 +${gained}` } }));
-      showToast(`🧤 ปั้นหิมะเติมแล้ว! กลับมา ${r.hp} HP`);
+      setData((d) => (d ? { ...d, inventory: { ...d.inventory, mitten: Math.max(0, d.inventory.mitten - 1) } } : d));
+      setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text: s.is_mine ? `🧤 +${gained}` : `🤝 +${gained}` } }));
+      showToast(s.is_mine ? `🧤 ปั้นหิมะเติมแล้ว! กลับมา ${r.hp} HP` : `🤝 ช่วย ${s.owner_name} ปั้นหิมะแล้ว! กลับมา ${r.hp} HP`);
       void refresh();
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "เติมหิมะไม่สำเร็จ", "warn");
