@@ -58,7 +58,7 @@ export async function POST(req: NextRequest) {
     const pos = pickPosition(existing ?? []);
     const { error } = await db.from("snowmen").insert({
       id, owner_uuid, owner_name, department, snowman_name, wish_message, pin_code,
-      image_url, ...pos, has_shield,
+      image_url, ...pos, has_shield, shields: has_shield ? 1 : 0,
     });
     if (error) {
       await db.storage.from("snowmen").remove([path, lpath]);

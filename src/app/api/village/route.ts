@@ -24,6 +24,8 @@ export async function GET(req: NextRequest) {
     const byOwner = new Map(rows.map((r) => [r.owner_uuid, r.id]));
     const snowmen: PublicSnowman[] = rows.map(({ owner_uuid, last_attacker_uuid, ...rest }) => ({
       ...rest,
+      // แถวที่โค้ดเก่าเขียนแค่ has_shield ให้นับเป็นโล่ 1 ชั้น
+      shields: Math.max(rest.shields ?? 0, rest.has_shield ? 1 : 0),
       is_mine: !!player && owner_uuid === player,
       revenge_target_id: last_attacker_uuid ? (byOwner.get(last_attacker_uuid) ?? null) : null,
     }));

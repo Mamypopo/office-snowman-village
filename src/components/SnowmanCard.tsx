@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Heart, HeartCrack, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
+import { Heart, HeartCrack, X, Crosshair, Loader2, KeyRound, MapPin, Pencil, ZoomIn } from "lucide-react";
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
-import { ITEM_INFO, MITTEN_HEAL, WEAPON_DAMAGE } from "@/lib/constants";
+import { ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, PIERCE_WEAPONS, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
 import DamagedSnowman from "./DamagedSnowman";
 import StackGame from "./StackGame";
@@ -31,6 +31,12 @@ interface Props {
   /** ใช้ถุงมือปั้นหิมะเติม HP ตุ๊กตาตัวเอง */
   onHeal: () => void;
   onRevenge: () => void;
+  /** โจมตีไม่ได้เพราะอะไร (null = ได้): ยังไม่ได้ปั้นตุ๊กตา / ตุ๊กตาตัวเองละลายอยู่ */
+  attackBlock: "no_snowman" | "melted" | null;
+  /** ไปปั้นตุ๊กตา หรือไปที่ตุ๊กตาตัวเอง (ปุ่มในกล่อง "โจมตีไม่ได้") */
+  onFixAttackBlock: () => void;
+  /** ย้ายที่ยืนตุ๊กตาของตัวเอง */
+  onMove: () => void;
   /** เปิดหน้าดูใกล้ๆ */
   onZoom: () => void;
   /** แก้ไขตุ๊กตาของตัวเอง */
@@ -38,7 +44,7 @@ interface Props {
 }
 
 export default function SnowmanCard({
-  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onReviveStart, onReviveGame, onShield, onHeal, onRevenge, onZoom, onEdit,
+  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onReviveStart, onReviveGame, onShield, onHeal, onRevenge, attackBlock, onFixAttackBlock, onMove, onZoom, onEdit,
 }: Props) {
   const state = damageState(s);
   const hpPct = Math.max(0, (s.hp / s.max_hp) * 100);
@@ -50,6 +56,7 @@ export default function SnowmanCard({
     { w: "snowball", label: "ปาบอลหิมะ", emoji: "❄️" },
     { w: "hairdryer", label: ITEM_INFO.hairdryer.label, emoji: ITEM_INFO.hairdryer.emoji, count: inventory.hairdryer },
     { w: "hot_water", label: ITEM_INFO.hot_water.label, emoji: ITEM_INFO.hot_water.emoji, count: inventory.hot_water },
+    { w: "fire", label: ITEM_INFO.fire.label, emoji: ITEM_INFO.fire.emoji, count: inventory.fire },
   ];
 
   return (
@@ -92,7 +99,7 @@ export default function SnowmanCard({
             <div className="mt-2">
               <div className="flex justify-between text-xs font-semibold text-slate-600">
                 <span>HP {s.hp}/{s.max_hp}</span>
-                {s.has_shield && <span>🛡️ มีโล่</span>}
+                {s.shields > 0 && state !== "melted" && <span title={`โล่ ${s.shields}/${MAX_SHIELDS} ชั้น`}>{"🛡️".repeat(s.shields)} โล่ {s.shields} ชั้น</span>}
               </div>
               <div className="mt-1 h-2.5 overflow-hidden rounded-full bg-slate-200">
                 <div
@@ -138,14 +145,14 @@ export default function SnowmanCard({
                       🧤 ปั้นหิมะเติม +{MITTEN_HEAL} HP (มี {inventory.mitten})
                     </button>
                   )}
-                  {inventory.extra_shield > 0 && !s.has_shield && (
+                  {inventory.extra_shield > 0 && s.shields < MAX_SHIELDS && (
                     <button onClick={onShield} disabled={busy} className="btn-soft w-full justify-center py-2.5">
-                      🛡️ ใช้โล่น้ำแข็งสำรอง (มี {inventory.extra_shield})
+                      🛡️ {s.shields > 0 ? "ซ้อนโล่อีกชั้น" : "ใช้โล่น้ำแข็งสำรอง"} ({s.shields}/{MAX_SHIELDS} · มี {inventory.extra_shield})
                     </button>
                   )}
                 </>
               )}
-              {s.revenge_target_id && (
+              {s.revenge_target_id && state !== "melted" && (
                 <button
                   onClick={onRevenge}
                   className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--berry)] py-3 font-display text-lg text-white shadow-lg transition hover:brightness-110"
@@ -153,6 +160,9 @@ export default function SnowmanCard({
                   <Crosshair size={20} /> เอาคืน! ({s.last_attacker_name})
                 </button>
               )}
+              <button onClick={onMove} className="btn-soft w-full justify-center py-2.5">
+                <MapPin size={15} /> ย้ายที่ยืน
+              </button>
               <button onClick={onEdit} className="btn-soft w-full justify-center py-2.5">
                 <Pencil size={15} /> แก้ไขตุ๊กตา (รูป / ชื่อ / คำอธิษฐาน)
               </button>
@@ -180,8 +190,21 @@ export default function SnowmanCard({
                   <Heart size={18} fill="currentColor" /> ส่งหัวใจ
                 </button>
               )}
-              {state !== "melted" && (
-                <div className="grid grid-cols-3 gap-1.5">
+              {state !== "melted" && attackBlock && (
+                <div className="rounded-2xl bg-amber-50 px-3 py-2.5 text-center text-sm text-amber-900">
+                  {attackBlock === "no_snowman"
+                    ? "☃️ ต้องปั้นตุ๊กตาของตัวเองก่อน ถึงจะปาคนอื่นได้ (จะได้โดนเอาคืนได้ด้วย ยุติธรรม!)"
+                    : "⛄ ตุ๊กตาของคุณละลายอยู่ ซ้อนก้อนหิมะคืนชีพก่อน ถึงจะออกไปปาได้"}
+                  <button
+                    onClick={onFixAttackBlock}
+                    className="mt-2 block w-full rounded-xl bg-amber-200/80 py-1.5 font-semibold hover:bg-amber-200"
+                  >
+                    {attackBlock === "no_snowman" ? "ไปปั้นตุ๊กตา" : "ไปคืนชีพตุ๊กตาของฉัน"}
+                  </button>
+                </div>
+              )}
+              {state !== "melted" && !attackBlock && (
+                <div className="grid grid-cols-4 gap-1.5">
                   {weapons.map(({ w, label, emoji, count }) => {
                     const isSnow = w === "snowball";
                     const disabled = busy || (isSnow ? cooldownLeft > 0 : !count);
@@ -195,7 +218,9 @@ export default function SnowmanCard({
                         <span className="text-2xl">{emoji}</span>
                         {label}
                         <span className="text-[10px] font-normal text-slate-500">
-                          {isSnow ? (cooldownLeft > 0 ? `รอ ${cooldownLeft} วิ` : `-${WEAPON_DAMAGE[w]} HP`) : `มี ${count ?? 0} · -${WEAPON_DAMAGE[w]}`}
+                          {isSnow
+                            ? cooldownLeft > 0 ? `รอ ${cooldownLeft} วิ` : `-${WEAPON_DAMAGE[w]} HP`
+                            : `มี ${count ?? 0} · -${WEAPON_DAMAGE[w]}${PIERCE_WEAPONS.includes(w) ? " ทะลุโล่" : ""}`}
                         </span>
                       </button>
                     );

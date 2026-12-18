@@ -4,27 +4,28 @@ export const WEAPON_DAMAGE: Record<WeaponType, number> = {
   snowball: 20,
   hairdryer: 60,
   hot_water: 100,
+  fire: 40,
 };
+
+/** อาวุธที่ทะลุโล่ (โดนเนื้อตรงๆ และโล่ไม่แตก) */
+export const PIERCE_WEAPONS: WeaponType[] = ["fire"];
+/** โล่ซ้อนได้สูงสุดกี่ชั้น */
+export const MAX_SHIELDS = 3;
 
 export const ATTACK_COOLDOWN_SEC = 30;
 export const POLL_INTERVAL_MS = 5000;
 export const SANTA_INTERVAL_MS = 90_000;
 export const SANTA_CLAIM_COOLDOWN_SEC = 60;
-/**
- * ของจากซานต้ารับได้ไม่จำกัด แต่ของสายป้องกัน (ถุงมือ + โล่) รวมกันได้วันละเท่านี้ต่อคน
- * กันคนเปิดจอค้างสะสมเลือด/เกราะจนตุ๊กตาไม่มีวันละลาย ครบแล้วซานต้าจะสุ่มแต่อาวุธ
- */
-export const SANTA_DEFENSE_DAILY = 8;
-/** ของสายป้องกัน (นับโควตารายวัน) */
-export const DEFENSE_ITEMS: SantaItem[] = ["mitten", "extra_shield"];
 /** ถุงมือปั้นหิมะ เติม HP เท่านี้ */
 export const MITTEN_HEAL = 40;
-/** โอกาสได้ของจากซานต้า (%) */
+/** น้ำหนักการสุ่มของจากซานต้า (รับได้ไม่จำกัด สุ่มล้วนๆ) */
 export const SANTA_DROPS: [SantaItem, number][] = [
   ["hairdryer", 35],
   ["mitten", 25],
   ["extra_shield", 25],
   ["hot_water", 15],
+  ["rocket", 8],
+  ["fire", 12],
 ];
 
 export const TREE_LEVELS = { lights: 10, star: 25, gifts: 50 } as const;
@@ -32,17 +33,18 @@ export const TREE_LEVELS = { lights: 10, star: 25, gifts: 50 } as const;
 export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: string }> = {
   hairdryer: { label: "ไดร์เป่าผม", emoji: "💨", desc: "เป่าลด 60 HP" },
   hot_water: { label: "ถังน้ำร้อน", emoji: "♨️", desc: "สาดลด 100 HP ทีเดียวจอด" },
-  extra_shield: { label: "โล่น้ำแข็งสำรอง", emoji: "🛡️", desc: "เติมเกราะให้ตุ๊กตาตัวเอง" },
+  extra_shield: { label: "โล่น้ำแข็งสำรอง", emoji: "🛡️", desc: "เติมโล่ให้ตุ๊กตาตัวเอง ซ้อนได้ 3 ชั้น" },
   mitten: { label: "ถุงมือปั้นหิมะ", emoji: "🧤", desc: "ปั้นหิมะเติมตุ๊กตาตัวเอง +40 HP" },
+  fire: { label: "คบเพลิง", emoji: "🔥", desc: "ลนทะลุโล่ ลด 40 HP (โล่ไม่แตก)" },
+  rocket: { label: "จรวดหิมะถล่มลาน", emoji: "🚀", desc: "ยิงใส่จุดไหนก็ได้บนลาน โดนทุกตัวในวง -35 ถึง -70 HP" },
 };
 
-export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0 };
+export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0, rocket: 0, fire: 0 };
 
-/** สุ่มของจากซานต้าตามตาราง SANTA_DROPS (attackOnly = ตัดของสายป้องกันออก แล้วสุ่มตามสัดส่วนที่เหลือ) */
-export function rollSantaItem(rand: () => number = Math.random, attackOnly = false): SantaItem {
-  const table = attackOnly ? SANTA_DROPS.filter(([i]) => !DEFENSE_ITEMS.includes(i)) : SANTA_DROPS;
-  let n = rand() * table.reduce((a, [, w]) => a + w, 0);
-  for (const [item, w] of table) {
+/** สุ่มของจากซานต้าตามน้ำหนักใน SANTA_DROPS */
+export function rollSantaItem(rand: () => number = Math.random): SantaItem {
+  let n = rand() * SANTA_DROPS.reduce((a, [, w]) => a + w, 0);
+  for (const [item, w] of SANTA_DROPS) {
     n -= w;
     if (n < 0) return item;
   }
@@ -149,3 +151,75 @@ export function displayX(pos_x: number) {
 
 /** มินิเกมซ้อนก้อนหิมะ: ต้องเริ่มเกมก่อนอย่างน้อยกี่มิลลิวินาทีถึงจะคืนชีพได้ (กันยิง API ข้ามเกม) */
 export const REVIVE_MIN_MS = 8000;
+
+/* ------------------------------------------------------------------ */
+/* ย้ายที่ยืน + จรวดถล่มลาน (ใช้ร่วมกันทั้ง API จริง โหมดตัวอย่าง และหน้าเว็บ) */
+/* ------------------------------------------------------------------ */
+
+/** ย้ายที่ยืนได้ทุกๆ กี่วินาที (กันย้ายหนีจรวดทุกครั้ง) */
+export const MOVE_COOLDOWN_SEC = 600;
+
+/** ขอบเขตลานที่วางตุ๊กตาได้ (เปอร์เซ็นต์) */
+export const YARD_BOUNDS = { x1: 6, x2: 94, y1: 12, y2: 92 };
+
+/**
+ * จรวดหิมะถล่มลาน: วงระเบิดเป็นวงรีบนพื้น (ลานกว้างกว่าสูงมาก หน่วยเป็นเปอร์เซ็นต์ของลาน)
+ * กลางวงแรงสุด ขอบวงเบาสุด · โดนได้สูงสุด maxTargets ตัว (ใกล้จุดระเบิดก่อน)
+ */
+export const ROCKET = { center: 70, edge: 35, rx: 9, ry: 30, maxTargets: 6 };
+
+export interface LayoutItem {
+  id: string;
+  pos_x: number;
+  pos_y: number;
+  status: string;
+  likes_count: number;
+  created_at: string;
+}
+
+/** Top 3 ตามหัวใจ (ยืนบนแท่น ไม่ได้ยืนบนลาน) */
+export function top3Of<T extends { id: string; likes_count: number; created_at: string }>(items: T[]): T[] {
+  return [...items]
+    .filter((s) => s.likes_count > 0)
+    .sort((a, b) => b.likes_count - a.likes_count || a.created_at.localeCompare(b.created_at))
+    .slice(0, 3);
+}
+
+/** ตำแหน่งที่แสดงบนลานจริงของทุกตัวที่ยืนบนลาน (ตัดตัวบนแท่น Top 3 ออก) เรียงตาม created_at เหมือนหน้าเว็บ */
+export function yardLayout(items: LayoutItem[]) {
+  const top = new Set(top3Of(items).map((s) => s.id));
+  return resolveLayout(items.filter((s) => !top.has(s.id)));
+}
+
+/** วางตุ๊กตาที่จุดนี้ได้ไหม: ในลาน · นอกแถบกลาง · ไม่ทับตัวอื่น (คืนข้อความเหตุผลถ้าไม่ได้) */
+export function placeProblem(
+  x: number,
+  y: number,
+  others: { pos_x: number; pos_y: number; status?: string }[],
+): string | null {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return "ตำแหน่งไม่ถูกต้อง";
+  if (x < YARD_BOUNDS.x1 || x > YARD_BOUNDS.x2 || y < YARD_BOUNDS.y1 || y > YARD_BOUNDS.y2) return "ต้องวางในลานหิมะนะ";
+  if (inZone(x, y)) return "ตรงกลางเป็นที่ของต้นคริสต์มาสกับโพเดียม";
+  const me = { pos_x: x, pos_y: y };
+  for (const o of others) {
+    const other = { pos_x: displayX(o.pos_x), pos_y: o.pos_y, melted: o.status === "MELTED" };
+    // ยอมให้ชิดกันได้บ้าง (ตอนแสดงผล resolveLayout ดันแยกให้อยู่แล้ว) แค่ห้ามยืนทับจุดเดียวกัน
+    if (normDist(me, other) < 0.5) return "ทับตัวอื่นอยู่ ขยับออกมาอีกนิด";
+  }
+  return null;
+}
+
+/** ตุ๊กตาที่โดนจรวด (ตำแหน่งตามที่เห็นบนลาน) เรียงจากใกล้จุดระเบิดไปไกล */
+export function rocketTargets(items: LayoutItem[], aim: { x: number; y: number }, excludeId?: string | null) {
+  const layout = yardLayout(items);
+  const out: { id: string; damage: number; dist: number }[] = [];
+  for (const s of items) {
+    if (s.id === excludeId || s.status === "MELTED") continue;
+    const p = layout.get(s.id);
+    if (!p) continue; // อยู่บนแท่น Top 3 ไม่ได้อยู่ในลาน
+    const d = Math.hypot((p.x - aim.x) / ROCKET.rx, (p.y - aim.y) / ROCKET.ry);
+    if (d > 1) continue;
+    out.push({ id: s.id, dist: d, damage: Math.round(ROCKET.center - (ROCKET.center - ROCKET.edge) * d) });
+  }
+  return out.sort((a, b) => a.dist - b.dist).slice(0, ROCKET.maxTargets);
+}

@@ -35,10 +35,10 @@ export const keys = {
   like: (uuid: string, id: string, day: string) => `like:${uuid}:${id}:${day}`,
   inventory: (uuid: string) => `inventory:${uuid}`,
   santaClaim: (uuid: string) => `santa:claim:${uuid}`,
-  santaDefense: (uuid: string, day: string) => `santa:def:${uuid}:${day}`,
   pinFail: (id: string) => `pinfail:${id}`,
   editCooldown: (id: string) => `edit:cooldown:${id}`,
   reviveStart: (id: string) => `revive:start:${id}`,
+  moveCooldown: (id: string) => `move:cooldown:${id}`,
 };
 
 export async function pushTicker(message: string) {
@@ -90,4 +90,17 @@ export function handleError(e: unknown) {
 
 /** คอลัมน์ที่ดึงจาก DB (ไม่รวม pin_code) */
 export const SNOWMAN_COLUMNS =
-  "id, owner_uuid, owner_name, department, snowman_name, wish_message, image_url, pos_x, pos_y, hp, max_hp, has_shield, status, last_attacker_name, last_attacker_uuid, likes_count, destroyed_count, times_melted, created_at";
+  "id, owner_uuid, owner_name, department, snowman_name, wish_message, image_url, pos_x, pos_y, hp, max_hp, has_shield, shields, status, last_attacker_name, last_attacker_uuid, likes_count, destroyed_count, times_melted, created_at";
+
+/**
+ * คนจะโจมตีได้ต้องมีตุ๊กตาของตัวเองที่ยังยืนอยู่ (ไม่งั้นปาคนอื่นได้ฝ่ายเดียว แต่ไม่มีใครเอาคืนได้)
+ * คืนข้อความเหตุผลถ้าโจมตีไม่ได้ · null = โจมตีได้
+ */
+export async function attackerProblem(uuid: string): Promise<{ error: string; reason: "no_snowman" | "melted" } | null> {
+  const { data, error } = await supabaseAdmin().from("snowmen").select("status").eq("owner_uuid", uuid).maybeSingle();
+  if (error) throw error;
+  if (!data) return { error: "ปั้นตุ๊กตาของตัวเองก่อน ถึงจะออกไปปาคนอื่นได้ ☃️", reason: "no_snowman" };
+  if (data.status === "MELTED")
+    return { error: "ตุ๊กตาของคุณละลายอยู่ ซ้อนก้อนหิมะคืนชีพก่อน ถึงจะออกไปปาได้ ⛄", reason: "melted" };
+  return null;
+}

@@ -69,8 +69,11 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
       )}
 
       {dome && state !== "melted" && <div className="glass-dome pointer-events-none absolute -inset-x-[12%] -top-[8%] bottom-0" />}
-      {s.has_shield && state !== "melted" && (
-        <span className="absolute -right-1 top-1/3 text-lg drop-shadow" title="มีโล่น้ำแข็ง">🛡️</span>
+      {s.shields > 0 && state !== "melted" && (
+        <span className="absolute -right-1 top-1/3 flex items-center text-lg drop-shadow" title={`โล่น้ำแข็ง ${s.shields} ชั้น`}>
+          🛡️
+          {s.shields > 1 && <span className="rounded-full bg-sky-600 px-1 text-[10px] font-bold leading-4 text-white">×{s.shields}</span>}
+        </span>
       )}
 
       {/* ป้ายประจาน */}

@@ -17,11 +17,11 @@ import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
-import { DEFENSE_ITEMS, depthScale, EMPTY_INVENTORY, ITEM_INFO, POLL_INTERVAL_MS, resolveLayout } from "@/lib/constants";
+import { depthScale, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
-const WEAPON_EMOJI: Record<WeaponType, string> = { snowball: "⚪", hairdryer: "💨", hot_water: "♨️" };
+const WEAPON_EMOJI: Record<WeaponType, string> = { snowball: "⚪", hairdryer: "💨", hot_water: "♨️", fire: "🔥" };
 
 interface Toast {
   key: number;
@@ -41,6 +41,18 @@ type AttackResp = {
   damage: number;
   cooldown: number;
   owner_name: string;
+  /** โล่ที่เหลือหลังโดน */
+  shields?: number;
+};
+
+/** โหมดเลือกจุดบนลาน: ย้ายที่ยืนตุ๊กตาตัวเอง / เล็งจรวด */
+type Placing = { kind: "move"; id: string } | { kind: "rocket" };
+type RocketHit = { id: string; damage: number; result: "HIT" | "MELTED" | "SHIELD_BROKEN"; hp: number; owner_name: string; shields?: number };
+
+/** โล่ที่เหลือหลังโดนโจมตี (ใช้ค่าจากเซิร์ฟเวอร์ ถ้าไม่มีก็คำนวณเอง) */
+const shieldsAfter = (sm: PublicSnowman, r: { result: string; shields?: number }) => {
+  const n = r.shields ?? (r.result === "SHIELD_BROKEN" ? Math.max(0, sm.shields - 1) : sm.shields);
+  return { shields: n, has_shield: n > 0 };
 };
 
 /** z-index ตามความลึก (pos_y) ละเอียด 0.1% ตัวล่างบังตัวบนเสมอ */
@@ -76,7 +88,10 @@ export default function Village() {
   const [hits, setHits] = useState<Record<string, HitFx>>({});
   const [highlight, setHighlight] = useState<string | null>(null);
   const [projectiles, setProjectiles] = useState<Projectile[]>([]);
-  const [bursts, setBursts] = useState<{ key: number; x: number; y: number; emoji: string }[]>([]);
+  const [bursts, setBursts] = useState<{ key: number; x: number; y: number; emoji: string; big?: boolean }[]>([]);
+  const [placing, setPlacing] = useState<Placing | null>(null);
+  /** จุดที่เล็งอยู่ (เปอร์เซ็นต์ของลาน) · locked = คลิกเลือกแล้ว รอกดยืนยัน */
+  const [aim, setAim] = useState<{ x: number; y: number; locked: boolean } | null>(null);
   const [santaTrigger, setSantaTrigger] = useState(0);
   const [yardScale, setYardScale] = useState(1);
   const [demo, setDemo] = useState<number | null>(null);
@@ -265,12 +280,128 @@ export default function Village() {
     setProjectiles((p) => [...p, { key, emoji, from, to }]);
     await wait(650);
     setProjectiles((p) => p.filter((x) => x.key !== key));
-    setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: emoji === "♨️" ? "💦" : emoji === "💨" ? "🌪️" : "💥" }]);
+    setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: emoji === "♨️" ? "💦" : emoji === "💨" ? "🌪️" : emoji === "🔥" ? "🔥" : "💥" }]);
     setTimeout(() => setBursts((b) => b.filter((x) => x.key !== key)), 600);
   };
 
   const patchSnowman = (id: string, patch: Partial<PublicSnowman>) =>
     setData((d) => (d ? { ...d, snowmen: d.snowmen.map((s) => (s.id === id ? { ...s, ...patch } : s)) } : d));
+
+  // ---------- เลือกจุดบนลาน (ย้ายที่ยืน / เล็งจรวด) ----------
+  const yardPoint = (clientX: number, clientY: number) => {
+    const r = yardRef.current!.getBoundingClientRect();
+    return { x: ((clientX - r.left) / r.width) * 100, y: ((clientY - r.top) / r.height) * 100 };
+  };
+  const cancelPlacing = () => {
+    setPlacing(null);
+    setAim(null);
+  };
+  useEffect(() => {
+    if (!placing) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && cancelPlacing();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [placing]);
+
+  /** โจมตีไม่ได้เพราะอะไร: ต้องมีตุ๊กตาที่ยังยืนอยู่ */
+  const attackBlockOf = (m: PublicSnowman | null) => (!m ? "no_snowman" : m.status === "MELTED" ? "melted" : null);
+
+  const startRocket = () => {
+    const block = attackBlockOf(mine);
+    if (block) {
+      showToast(block === "no_snowman" ? "ปั้นตุ๊กตาของตัวเองก่อน ถึงจะยิงจรวดได้ ☃️" : "ตุ๊กตาของคุณละลายอยู่ คืนชีพก่อนถึงจะยิงจรวดได้ ⛄", "warn");
+      return;
+    }
+    setSelectedId(null);
+    setAim(null);
+    setPlacing({ kind: "rocket" });
+  };
+
+  const moveSnowman = async (id: string, x: number, y: number) => {
+    if (!identity) return;
+    setBusy(true);
+    try {
+      const r = await api<{ pos_x: number; pos_y: number }>(`/api/snowmen/${id}/move`, {
+        method: "POST",
+        json: { player_uuid: identity.uuid, pos_x: x, pos_y: y },
+      });
+      patchSnowman(id, { pos_x: r.pos_x, pos_y: r.pos_y });
+      cancelPlacing();
+      showToast("📍 ย้ายที่ยืนแล้ว! (ย้ายใหม่ได้อีกใน 10 นาที)");
+      setHighlight(id);
+      setTimeout(() => setHighlight((h) => (h === id ? null : h)), 3000);
+      void refresh();
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "ย้ายไม่สำเร็จ", "warn");
+      if (e instanceof ApiError && e.status === 429) cancelPlacing();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const fireRocket = async (x: number, y: number) => {
+    if (!identity || !yardRef.current) return;
+    setBusy(true);
+    try {
+      const r = await api<{ hits: RocketHit[] }>("/api/rocket", {
+        method: "POST",
+        json: { player_uuid: identity.uuid, player_name: identity.name, x, y },
+      });
+      cancelPlacing();
+      setData((d) => (d ? { ...d, inventory: { ...d.inventory, rocket: Math.max(0, d.inventory.rocket - 1) } } : d));
+      // จรวดพุ่งจากล่างจอไปจุดระเบิด
+      const yr = yardRef.current.getBoundingClientRect();
+      const to = { x: yr.left + (x / 100) * yr.width, y: yr.top + (y / 100) * yr.height };
+      const key = Date.now();
+      setProjectiles((p) => [...p, { key, emoji: "🚀", from: { x: window.innerWidth / 2, y: window.innerHeight - 70 }, to }]);
+      await wait(650);
+      setProjectiles((p) => p.filter((q) => q.key !== key));
+      setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: "💥", big: true }]);
+      setTimeout(() => setBursts((b) => b.filter((q) => q.key !== key)), 900);
+      const t = Date.now();
+      setHits((h) => {
+        const next = { ...h };
+        for (const hit of r.hits)
+          next[hit.id] = {
+            key: t,
+            text: hit.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!" : hit.result === "MELTED" ? "💧 ละลาย!" : `-${hit.damage}`,
+            impact: hit.result !== "SHIELD_BROKEN",
+          };
+        return next;
+      });
+      setData((d) =>
+        d
+          ? {
+              ...d,
+              snowmen: d.snowmen.map((sm) => {
+                const hit = r.hits.find((q) => q.id === sm.id);
+                if (!hit) return sm;
+                return {
+                  ...sm,
+                  hp: hit.hp,
+                  ...shieldsAfter(sm, hit),
+                  status: hit.result === "MELTED" ? "MELTED" : sm.status,
+                  last_attacker_name: identity.name,
+                };
+              }),
+            }
+          : d,
+      );
+      const melted = r.hits.filter((h) => h.result === "MELTED").length;
+      showToast(
+        r.hits.length === 0
+          ? "🚀 จรวดตกลงลานโล่งๆ ไม่โดนใครเลย 😅"
+          : `🚀💥 โดน ${r.hits.length} ตัว${melted ? ` ละลาย ${melted} ตัว!` : "!"}`,
+        r.hits.length ? "boom" : "warn",
+      );
+      void refresh();
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "ยิงจรวดไม่สำเร็จ", "warn");
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
 
   // ---------- การกระทำ ----------
   const attack = async (s: PublicSnowman, weapon: WeaponType) => {
@@ -286,16 +417,23 @@ export default function Village() {
         setData((d) => (d ? { ...d, inventory: { ...d.inventory, [weapon]: Math.max(0, d.inventory[weapon] - 1) } } : d));
       setSelectedId(null);
       await fly(s.id, WEAPON_EMOJI[weapon]);
-      const text = r.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!" : r.result === "MELTED" ? "💧 ละลาย!" : `-${r.damage}`;
+      const text =
+        r.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!"
+        : r.result === "MELTED" ? "💧 ละลาย!"
+        : weapon === "fire" && s.shields > 0 ? `🔥 ทะลุโล่! -${r.damage}`
+        : `-${r.damage}`;
       setHits((h) => ({ ...h, [s.id]: { key: Date.now(), text, impact: r.result !== "SHIELD_BROKEN" } }));
       patchSnowman(s.id, {
         hp: r.hp,
-        has_shield: r.result === "SHIELD_BROKEN" ? false : s.has_shield,
+        ...shieldsAfter(s, r),
         status: r.result === "MELTED" ? "MELTED" : s.status,
         last_attacker_name: identity.name,
       });
       if (r.result === "MELTED") showToast(`🚨 คุณถล่มตุ๊กตาของ ${s.owner_name} ละลายแล้ว!`, "boom");
-      else if (r.result === "SHIELD_BROKEN") showToast(`🛡️ ${s.owner_name} มีโล่! ทำโล่แตกแล้ว ปาอีกรอบ!`, "warn");
+      else if (r.result === "SHIELD_BROKEN") {
+        const left = r.shields ?? Math.max(0, s.shields - 1);
+        showToast(left > 0 ? `🛡️ โล่แตก 1 ชั้น! ${s.owner_name} ยังเหลือโล่อีก ${left} ชั้น` : `🛡️ ${s.owner_name} มีโล่! ทำโล่แตกแล้ว ปาอีกรอบ!`, "warn");
+      }
       else showToast(`โดนเต็มๆ! ${s.owner_name} เหลือ ${r.hp} HP`);
       void refresh();
     } catch (e) {
@@ -407,9 +545,11 @@ export default function Village() {
     if (!identity) return;
     setBusy(true);
     try {
-      await api(`/api/snowmen/${s.id}/shield`, { method: "POST", json: { player_uuid: identity.uuid } });
-      patchSnowman(s.id, { has_shield: true });
-      showToast("🛡️ ติดโล่น้ำแข็งเรียบร้อย!");
+      const r = await api<{ shields?: number }>(`/api/snowmen/${s.id}/shield`, { method: "POST", json: { player_uuid: identity.uuid } });
+      const n = r.shields ?? s.shields + 1;
+      patchSnowman(s.id, { has_shield: true, shields: n });
+      setData((d) => (d ? { ...d, inventory: { ...d.inventory, extra_shield: Math.max(0, d.inventory.extra_shield - 1) } } : d));
+      showToast(`🛡️ ติดโล่น้ำแข็งแล้ว! ตอนนี้มี ${n} ชั้น`);
       void refresh();
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "ใส่โล่ไม่สำเร็จ", "warn");
@@ -449,20 +589,14 @@ export default function Village() {
   const catchSanta = async () => {
     if (!identity) return;
     try {
-      const r = await api<{ item: SantaItem; inventory: Inventory; defense_left?: number }>("/api/santa", {
+      const r = await api<{ item: SantaItem; inventory: Inventory }>("/api/santa", {
         method: "POST",
         json: { player_uuid: identity.uuid, player_name: identity.name },
       });
       setData((d) => (d ? { ...d, inventory: r.inventory } : d));
       localStorage.setItem(INV_KEY, JSON.stringify(r.inventory));
       const info = ITEM_INFO[r.item];
-      const dl = r.defense_left;
-      const left =
-        dl === undefined ? ""
-        : DEFENSE_ITEMS.includes(r.item) ? ` (วันนี้ได้ของป้องกันอีก ${dl} ชิ้น)`
-        : dl === 0 ? " (ของป้องกันวันนี้ครบแล้ว ซานต้าแจกแต่อาวุธ)"
-        : "";
-      showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}${left}`, "boom");
+      showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}`, "boom");
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "ซานต้าหนีไปแล้ว!", "warn");
     }
@@ -498,6 +632,14 @@ export default function Village() {
    *   ไม่โดนเนื้อตัวไหนเลย → เลือกตัวที่กลางตัวใกล้จุดคลิกที่สุด
    */
   const pickSnowman = (e: React.MouseEvent) => {
+    if (placing) {
+      // กำลังเลือกจุด: คลิกบนลาน = ล็อกจุดนั้น (ไม่เปิดการ์ดตุ๊กตา)
+      e.stopPropagation();
+      e.preventDefault();
+      const p = yardPoint(e.clientX, e.clientY);
+      setAim({ ...p, locked: true });
+      return;
+    }
     const btns = document
       .elementsFromPoint(e.clientX, e.clientY)
       .map((el) => el.closest<HTMLElement>("[data-snowman-id]"))
@@ -530,6 +672,13 @@ export default function Village() {
       setSelectedId(best);
     }
   };
+  const placingSnowman = placing?.kind === "move" ? (snowmen.find((x) => x.id === placing.id) ?? null) : null;
+  const moveProblem =
+    placing?.kind === "move" && aim ? placeProblem(aim.x, aim.y, snowmen.filter((x) => x.id !== placing.id)) : null;
+  const aimTargets = useMemo(
+    () => (placing?.kind === "rocket" && aim ? rocketTargets(snowmen, aim, mine?.id) : []),
+    [placing, aim, snowmen, mine],
+  );
   const podiumOrder = [top3[1], top3[0], top3[2]];
   const podiumH = [52, 74, 38];
 
@@ -625,7 +774,15 @@ export default function Village() {
             <OfficeScene night={night} treeAnchorY={treeAnchorY} onBackdrop={setScene3d} onReady={onSceneReady} paused={sceneHidden} />
           </div>
 
-          <div ref={yardRef} onClickCapture={pickSnowman} className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""}`} style={{ top: "56%" }}>
+          <div
+            ref={yardRef}
+            onClickCapture={pickSnowman}
+            onPointerMove={(e) => {
+              if (placing && !aim?.locked && e.pointerType === "mouse") setAim({ ...yardPoint(e.clientX, e.clientY), locked: false });
+            }}
+            className={`yard absolute inset-x-0 bottom-11 ${scene3d ? "yard-3d" : ""} ${placing ? "cursor-crosshair" : ""}`}
+            style={{ top: "56%" }}
+          >
             {/* ต้นคริสต์มาส */}
             <div
               className="absolute left-1/2"
@@ -697,6 +854,57 @@ export default function Village() {
               </div>
             ))}
 
+            {/* เล็งจรวด: วงระเบิด + ดาเมจที่แต่ละตัวจะโดน */}
+            {placing?.kind === "rocket" && aim && (
+              <>
+                <div
+                  className={`rocket-aim pointer-events-none absolute rounded-[50%] border-[3px] border-dashed ${aim.locked ? "border-red-500 bg-red-500/20" : "border-red-400/80 bg-red-400/10"}`}
+                  style={{
+                    left: `${aim.x - ROCKET.rx}%`,
+                    top: `${aim.y - ROCKET.ry}%`,
+                    width: `${ROCKET.rx * 2}%`,
+                    height: `${ROCKET.ry * 2}%`,
+                    zIndex: 2500,
+                  }}
+                >
+                  <span className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 text-2xl">🎯</span>
+                </div>
+                {aimTargets.map((t) => {
+                  const sm = snowmen.find((x) => x.id === t.id);
+                  if (!sm) return null;
+                  const p = posOf(sm);
+                  return (
+                    <span
+                      key={t.id}
+                      className="pointer-events-none absolute -translate-x-1/2 rounded-full bg-red-600 px-2 py-0.5 text-xs font-bold text-white shadow"
+                      style={{ left: `${p.x}%`, top: `${p.y}%`, zIndex: 2501 }}
+                    >
+                      {sm.shields > 0 ? `🛡️×${sm.shields}` : `-${t.damage}`}
+                    </span>
+                  );
+                })}
+              </>
+            )}
+
+            {/* ย้ายที่ยืน: เงาตุ๊กตาที่จุดใหม่ */}
+            {placingSnowman && aim && (
+              <div
+                className="pointer-events-none absolute"
+                style={{ left: `${aim.x}%`, top: `${aim.y}%`, transform: "translate(-50%, -100%)", zIndex: 2500 }}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={placingSnowman.image_url}
+                  alt=""
+                  draggable={false}
+                  style={{ width: SPRITE_BASE * ys * depthScale(aim.y), opacity: 0.65 }}
+                />
+                <div
+                  className={`mx-auto -mt-3 h-4 w-3/4 rounded-[50%] ${moveProblem ? "bg-red-500/50" : "bg-emerald-400/60"}`}
+                />
+              </div>
+            )}
+
             {data && snowmen.length === 0 && (
               <button
                 onClick={() => setStudioOpen(true)}
@@ -747,7 +955,7 @@ export default function Village() {
               x: [p.from.x - 20, (p.from.x + p.to.x) / 2 - 20, p.to.x - 20],
               y: [p.from.y - 20, peak, p.to.y - 20],
               scale: [0.5, 1.25, 1],
-              rotate: 540,
+              rotate: p.emoji === "🚀" ? 0 : 540,
             }}
             transition={{ duration: 0.65, ease: "easeIn" }}
           >
@@ -758,14 +966,62 @@ export default function Village() {
       {bursts.map((b) => (
         <motion.div
           key={b.key}
-          className="pointer-events-none fixed left-0 top-0 z-[76] text-5xl"
-          initial={{ x: b.x - 24, y: b.y - 24, scale: 0.3, opacity: 1 }}
-          animate={{ scale: 1.6, opacity: 0 }}
-          transition={{ duration: 0.55 }}
+          className={`pointer-events-none fixed left-0 top-0 z-[76] ${b.big ? "text-8xl" : "text-5xl"}`}
+          initial={{ x: b.x - (b.big ? 48 : 24), y: b.y - (b.big ? 48 : 24), scale: 0.3, opacity: 1 }}
+          animate={{ scale: b.big ? 3 : 1.6, opacity: 0 }}
+          transition={{ duration: b.big ? 0.85 : 0.55 }}
         >
           {b.emoji}
         </motion.div>
       ))}
+
+      {/* แผงโหมดเลือกจุด */}
+      {placing && (
+        <div className="frost fixed left-1/2 top-16 z-[90] w-[min(94vw,460px)] -translate-x-1/2 rounded-2xl px-4 py-3 text-center shadow-xl">
+          <p className="font-display text-[var(--ink)]">
+            {placing.kind === "rocket" ? "🚀 เลือกจุดที่จะยิงจรวด" : "📍 เลือกที่ยืนใหม่"}
+          </p>
+          <p className="text-xs text-slate-600">
+            {placing.kind === "rocket"
+              ? aim?.locked
+                ? aimTargets.length
+                  ? `ในวงมี ${aimTargets.length} ตัว (ไม่โดนตุ๊กตาตัวเอง) · คลิกจุดอื่นเพื่อเปลี่ยนได้`
+                  : "ในวงยังไม่มีใครเลย ลองเล็งใหม่ไหม?"
+                : `แตะบนลาน · ทุกตัวในวงโดน -${ROCKET.edge} ถึง -${ROCKET.center} HP (สูงสุด ${ROCKET.maxTargets} ตัว)`
+              : aim?.locked
+                ? (moveProblem ?? "ตรงนี้ได้! กดยืนยันได้เลย")
+                : top3Ids.has(placing.id)
+                  ? "ตอนนี้ยืนบนแท่น Top 3 อยู่ ที่ยืนใหม่จะใช้ตอนลงจากแท่น · แตะบนลานเพื่อเลือก"
+                  : "แตะบนลานตรงที่อยากให้ตุ๊กตาไปยืน · ย้ายได้ทุก 10 นาที"}
+          </p>
+          <div className="mt-2 flex justify-center gap-2">
+            <button onClick={cancelPlacing} className="btn-soft px-4 py-1.5">
+              ยกเลิก
+            </button>
+            <button
+              disabled={!aim?.locked || busy || (placing.kind === "move" && !!moveProblem)}
+              onClick={() => {
+                if (!aim) return;
+                if (placing.kind === "rocket") void fireRocket(aim.x, aim.y);
+                else void moveSnowman(placing.id, aim.x, aim.y);
+              }}
+              className="rounded-xl bg-[var(--berry)] px-4 py-1.5 font-display text-white shadow transition hover:brightness-110 disabled:opacity-45"
+            >
+              {placing.kind === "rocket" ? "🚀 ยิงเลย!" : "ย้ายมาที่นี่"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ปุ่มยิงจรวด (มีจรวดในกระเป๋า) */}
+      {inventory.rocket > 0 && !placing && !booting && (
+        <button
+          onClick={startRocket}
+          className="fixed bottom-14 right-3 z-[66] flex items-center gap-1.5 rounded-2xl bg-[var(--berry)] px-3.5 py-2.5 font-display text-white shadow-lg transition hover:brightness-110 active:scale-95"
+        >
+          🚀 ยิงจรวด ×{inventory.rocket}
+        </button>
+      )}
 
       {/* Toast */}
       <AnimatePresence>
@@ -808,6 +1064,19 @@ export default function Village() {
             onShield={() => applyShield(selected)}
             onHeal={() => heal(selected)}
             onRevenge={() => revenge(selected)}
+            attackBlock={attackBlockOf(mine)}
+            onFixAttackBlock={() => {
+              setSelectedId(null);
+              if (mine) {
+                scrollToSnowman(mine.id);
+                setTimeout(() => setSelectedId(mine.id), 500);
+              } else setStudioOpen(true);
+            }}
+            onMove={() => {
+              setSelectedId(null);
+              setAim(null);
+              setPlacing({ kind: "move", id: selected.id });
+            }}
             onZoom={() => {
               setSelectedId(null);
               setGallery({ startId: selected.id });

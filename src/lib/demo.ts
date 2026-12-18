@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, DEFENSE_ITEMS, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, REVIVE_MIN_MS, rollSantaItem, SANTA_DEFENSE_DAILY, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaItem, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -231,6 +231,7 @@ const WISHES = [
 ];
 
 const demoReviveStart = new Map<string, number>();
+const demoMoveCooldown = new Map<string, number>();
 
 const state = {
   ready: false,
@@ -239,7 +240,6 @@ const state = {
   inventory: new Map<string, Inventory>(),
   cooldown: new Map<string, number>(),
   santaClaim: new Map<string, number>(),
-  santaDefense: new Map<string, number>(),
   likes: new Set<string>(),
 };
 
@@ -280,7 +280,7 @@ function seed() {
       ...pickPosition(state.rows, rand),
       hp: 100,
       max_hp: 100,
-      has_shield: rand() > 0.75,
+      ...(rand() > 0.75 ? { has_shield: true, shields: 1 } : { has_shield: false, shields: 0 }),
       status: "ALIVE",
       last_attacker_name: null,
       last_attacker_uuid: null,
@@ -299,6 +299,7 @@ function seed() {
       s.hp = 0;
       s.status = "MELTED";
       s.has_shield = false;
+      s.shields = 0;
       s.times_melted += 1;
       s.last_attacker_name = attacker.owner_name;
       s.last_attacker_uuid = attacker.owner_uuid;
@@ -351,9 +352,10 @@ function botTick() {
 }
 
 function applyAttack(s: Row, weapon: WeaponType, attackerUuid: string, attackerName: string) {
-  if (s.has_shield) {
-    s.has_shield = false;
-    return { result: "SHIELD_BROKEN" as const, hp: s.hp };
+  if (s.shields > 0 && !PIERCE_WEAPONS.includes(weapon)) {
+    s.shields -= 1;
+    s.has_shield = s.shields > 0;
+    return { result: "SHIELD_BROKEN" as const, hp: s.hp, shields: s.shields };
   }
   s.hp = Math.max(s.hp - WEAPON_DAMAGE[weapon], 0);
   s.last_attacker_name = attackerName;
@@ -372,10 +374,12 @@ function tickerFor(attacker: string, weapon: WeaponType, result: string, s: Row,
   const victim = `ตุ๊กตาของ ${s.owner_name}`;
   if (result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (result === "MELTED") {
+    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
+  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ เหลือ ${hp} HP!`;
   if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${hp} HP!`;
   if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${hp} HP!`;
   return null;
@@ -397,6 +401,15 @@ class DemoError extends Error {
 const fail = (error: string, status: number, extra: Record<string, unknown> = {}): never => {
   throw new DemoError(error, status, { error, ...extra });
 };
+
+/** ต้องมีตุ๊กตาที่ยังยืนอยู่ถึงจะโจมตีได้ (เหมือน attackerProblem ฝั่งเซิร์ฟเวอร์) */
+function gateAttacker(uuid: string): Row {
+  const mine = state.rows.find((r) => r.owner_uuid === uuid);
+  if (!mine) return fail("ปั้นตุ๊กตาของตัวเองก่อน ถึงจะออกไปปาคนอื่นได้ ☃️", 403, { reason: "no_snowman" });
+  if (mine.status === "MELTED")
+    fail("ตุ๊กตาของคุณละลายอยู่ ซ้อนก้อนหิมะคืนชีพก่อน ถึงจะออกไปปาได้ ⛄", 403, { reason: "melted" });
+  return mine;
+}
 
 const inv = (uuid: string) => {
   if (!state.inventory.has(uuid)) state.inventory.set(uuid, { ...EMPTY_INVENTORY });
@@ -453,6 +466,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       hp: 100,
       max_hp: 100,
       has_shield,
+      shields: has_shield ? 1 : 0,
       status: "ALIVE",
       last_attacker_name: null,
       last_attacker_uuid: null,
@@ -484,7 +498,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     return { ok: true, image_url: s.image_url };
   }
 
-  const m = url.pathname.match(/^\/api\/snowmen\/([^/]+)\/(attack|like|revive|shield|heal)$/);
+  const m = url.pathname.match(/^\/api\/snowmen\/([^/]+)\/(attack|like|revive|shield|heal|move)$/);
   if (m) {
     const s = find(m[1]);
     const player = body.player_uuid;
@@ -509,6 +523,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
         const name = body.player_name || "นักปาลึกลับ";
         if (s.owner_uuid === player) fail("อย่าปาใส่ตัวเองสิ!", 400);
         if (s.status === "MELTED") fail("ตัวนี้ละลายไปแล้ว ปล่อยเขาไปเถอะ", 400);
+        gateAttacker(player);
         if (weapon === "snowball") {
           const left = Math.ceil(((state.cooldown.get(player) ?? 0) - Date.now()) / 1000);
           if (left > 0) fail("กำลังปั้นลูกบอลหิมะลูกใหม่...", 429, { cooldown: left });
@@ -560,6 +575,18 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
           identity: viaPin ? { uuid: s.owner_uuid, name: s.owner_name, dept: s.department } : undefined,
         };
       }
+      case "move": {
+        if (s.owner_uuid !== player) fail("ย้ายได้เฉพาะตุ๊กตาของตัวเอง", 403);
+        const b = body as unknown as { pos_x: number; pos_y: number };
+        const problem = placeProblem(Number(b.pos_x), Number(b.pos_y), state.rows.filter((r) => r.id !== s.id));
+        if (problem) fail(problem, 400);
+        const left = Math.ceil(((demoMoveCooldown.get(s.id) ?? 0) - Date.now()) / 1000);
+        if (left > 0) fail(`เพิ่งย้ายไป อีก ${Math.ceil(left / 60)} นาทีค่อยย้ายใหม่นะ`, 429, { cooldown: left });
+        demoMoveCooldown.set(s.id, Date.now() + MOVE_COOLDOWN_SEC * 1000);
+        s.pos_x = +Number(b.pos_x).toFixed(2);
+        s.pos_y = +Number(b.pos_y).toFixed(2);
+        return { ok: true, pos_x: s.pos_x, pos_y: s.pos_y, cooldown: MOVE_COOLDOWN_SEC };
+      }
       case "heal": {
         if (s.owner_uuid !== player) fail("เติมหิมะได้เฉพาะตุ๊กตาตัวเอง", 403);
         if (s.status === "MELTED") fail("ละลายไปแล้ว ต้องกู้ชีพก่อนนะ", 400);
@@ -574,31 +601,66 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       case "shield": {
         if (s.owner_uuid !== player) fail("ใส่โล่ได้เฉพาะตุ๊กตาตัวเอง", 403);
         if (s.status === "MELTED") fail("กู้ชีพตุ๊กตาก่อนแล้วค่อยใส่โล่", 400);
-        if (s.has_shield) fail("ตุ๊กตามีโล่อยู่แล้ว", 400);
+        if (s.shields >= MAX_SHIELDS) fail(`โล่เต็ม ${MAX_SHIELDS} ชั้นแล้ว`, 400);
         const bag = inv(player);
         if (!bag.extra_shield) fail("คุณไม่มีโล่สำรอง", 400);
         bag.extra_shield -= 1;
+        s.shields += 1;
         s.has_shield = true;
-        pushTicker(`🛡️ ${s.owner_name} ติดโล่น้ำแข็งให้ตุ๊กตา ใครจะกล้าปา?`);
-        return { ok: true };
+        pushTicker(
+          s.shields >= MAX_SHIELDS
+            ? `🛡️🛡️🛡️ ${s.owner_name} ติดโล่น้ำแข็งเต็ม ${MAX_SHIELDS} ชั้น! ต้องใช้คบเพลิงแล้วมั้ง`
+            : `🛡️ ${s.owner_name} ติดโล่น้ำแข็งให้ตุ๊กตา (${s.shields} ชั้น) ใครจะกล้าปา?`,
+        );
+        return { ok: true, shields: s.shields };
       }
     }
+  }
+
+  if (url.pathname === "/api/rocket") {
+    const player = body.player_uuid;
+    const name = body.player_name || "นักปาลึกลับ";
+    const b = body as unknown as { x: number; y: number };
+    const mine = gateAttacker(player);
+    const bag = inv(player);
+    if (!bag.rocket) fail("คุณไม่มีจรวด ไปจับซานต้าก่อน!", 400);
+    bag.rocket -= 1;
+    const hits = rocketTargets(state.rows, { x: Number(b.x), y: Number(b.y) }, mine.id).map((t) => {
+      const row = find(t.id);
+      // applyAttack ใช้ดาเมจตามอาวุธ: จำลองดาเมจจรวดด้วยการลด HP ตรงๆ แบบเดียวกับ attack_snowman
+      if (row.shields > 0) {
+        row.shields -= 1;
+        row.has_shield = row.shields > 0;
+        return { id: t.id, damage: t.damage, result: "SHIELD_BROKEN" as const, hp: row.hp, owner_name: row.owner_name, shields: row.shields };
+      }
+      row.hp = Math.max(0, row.hp - t.damage);
+      row.last_attacker_name = name;
+      row.last_attacker_uuid = player;
+      if (row.hp === 0) {
+        row.status = "MELTED";
+        row.times_melted += 1;
+        mine.destroyed_count += 1;
+      }
+      return { id: t.id, damage: t.damage, result: row.hp === 0 ? ("MELTED" as const) : ("HIT" as const), hp: row.hp, owner_name: row.owner_name, shields: row.shields };
+    });
+    const melted = hits.filter((h) => h.result === "MELTED").length;
+    pushTicker(
+      hits.length === 0
+        ? `🚀 ${name} ยิงจรวดหิมะลงลาน… แต่ไม่โดนใครเลย 😅`
+        : `🚀💥 ${name} ยิงจรวดถล่มลาน! โดน ${hits.length} ตัว${melted ? ` ละลายคาที่ ${melted} ตัว!` : ""}`,
+    );
+    return { hits };
   }
 
   if (url.pathname === "/api/santa") {
     const player = body.player_uuid;
     if ((state.santaClaim.get(player) ?? 0) > Date.now()) fail("ซานต้าเพิ่งให้ของคุณไป รอรอบหน้านะ 🎅", 429);
     state.santaClaim.set(player, Date.now() + 10_000);
-    let item: SantaItem = rollSantaItem();
-    let used = state.santaDefense.get(player) ?? 0;
-    if (DEFENSE_ITEMS.includes(item)) {
-      if (used >= SANTA_DEFENSE_DAILY) item = rollSantaItem(Math.random, true);
-      else state.santaDefense.set(player, ++used);
-    }
+    const item: SantaItem = rollSantaItem();
     inv(player)[item] += 1;
     const info = ITEM_INFO[item];
     pushTicker(`🎅 ${body.player_name || "ใครบางคน"} คว้าซานต้าทัน ได้ ${info.emoji} ${info.label}!`);
-    return { item, inventory: { ...inv(player) }, defense_left: Math.max(0, SANTA_DEFENSE_DAILY - used) };
+    return { item, inventory: { ...inv(player) } };
   }
 
   return fail(`โหมดตัวอย่างไม่รองรับ ${path}`, 404);

@@ -13,6 +13,8 @@ export interface PublicSnowman {
   hp: number;
   max_hp: number;
   has_shield: boolean;
+  /** จำนวนชั้นโล่ (0-3) */
+  shields: number;
   status: SnowmanStatus;
   last_attacker_name: string | null;
   likes_count: number;
@@ -31,8 +33,8 @@ export interface VillageResponse {
   inventory: Inventory;
 }
 
-export type WeaponType = "snowball" | "hairdryer" | "hot_water";
-export type SantaItem = "hairdryer" | "hot_water" | "extra_shield" | "mitten";
+export type WeaponType = "snowball" | "hairdryer" | "hot_water" | "fire";
+export type SantaItem = "hairdryer" | "hot_water" | "extra_shield" | "mitten" | "rocket" | "fire";
 export type Inventory = Record<SantaItem, number>;
 
 export interface Identity {

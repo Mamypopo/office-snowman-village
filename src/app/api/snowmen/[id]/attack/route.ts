@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
-import { clean, consumeItem, handleError, isUuid, json, keys, pushTicker, redis, supabaseAdmin } from "@/lib/server";
-import { ATTACK_COOLDOWN_SEC, WEAPON_DAMAGE } from "@/lib/constants";
+import { attackerProblem, clean, consumeItem, handleError, isUuid, json, keys, pushTicker, redis, supabaseAdmin } from "@/lib/server";
+import { ATTACK_COOLDOWN_SEC, PIERCE_WEAPONS, WEAPON_DAMAGE } from "@/lib/constants";
 import type { WeaponType } from "@/lib/types";
 
 const WEAPONS = Object.keys(WEAPON_DAMAGE) as WeaponType[];
@@ -11,16 +11,19 @@ type AttackResult = {
   max_hp?: number;
   owner_name?: string;
   snowman_name?: string;
+  shields?: number;
 };
 
 function tickerMessage(attacker: string, weapon: WeaponType, r: AttackResult) {
   const victim = `ตุ๊กตาของ ${r.owner_name}`;
   if (r.result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (r.result === "MELTED") {
+    if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
+  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim} ทะลุโล่ เหลือ ${r.hp} HP!`;
   if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${r.hp} HP!`;
   if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${r.hp} HP!`;
   return null; // ปาหิมะธรรมดาไม่ต้องขึ้นข่าวทุกครั้ง
@@ -41,6 +44,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!target) return json({ error: "ไม่พบตุ๊กตาตัวนี้" }, 404);
     if (target.owner_uuid === player_uuid) return json({ error: "อย่าปาใส่ตัวเองสิ!" }, 400);
     if (target.status === "MELTED") return json({ error: "ตัวนี้ละลายไปแล้ว ปล่อยเขาไปเถอะ" }, 400);
+    const gate = await attackerProblem(player_uuid);
+    if (gate) return json(gate, 403);
 
     const r = redis();
     const cdKey = keys.cooldown(player_uuid);
@@ -59,6 +64,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       p_damage: WEAPON_DAMAGE[weapon],
       p_attacker_uuid: player_uuid,
       p_attacker_name: player_name,
+      p_pierce: PIERCE_WEAPONS.includes(weapon),
     });
     if (error) throw error;
     const result = data as AttackResult;
