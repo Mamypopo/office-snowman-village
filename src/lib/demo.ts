@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaBag, santaTicker, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, DOG, dogTicker, type DogState, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaBag, santaTicker, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -232,6 +232,53 @@ const WISHES = [
 
 const demoReviveStart = new Map<string, number>();
 const demoMoveCooldown = new Map<string, number>();
+/** หมาไอเนสในโหมดตัวอย่าง: ออกถี่กว่าของจริง (ทุก 90 วินาที) ให้คนลองเล่นได้เห็น */
+const DEMO_DOG_INTERVAL = 90_000;
+let demoDog: DogState | null = null;
+
+function demoDogTick() {
+  const now = Date.now();
+  const st = demoDog;
+  if (st?.phase === "run" && now >= st.strike_at) {
+    const t = state.rows.find((r) => r.id === st.target_id);
+    let result: DogState["result"] = "MISSED";
+    if (t && t.status === "ALIVE") {
+      if (t.shields > 0) {
+        t.shields -= 1;
+        t.has_shield = t.shields > 0;
+        result = "SHIELD_BROKEN";
+      } else {
+        t.hp = Math.max(0, t.hp - DOG.damage);
+        t.last_attacker_name = DOG.name;
+        t.last_attacker_uuid = DOG.uuid;
+        if (t.hp === 0) {
+          t.status = "MELTED";
+          t.times_melted += 1;
+          result = "MELTED";
+        } else result = "HIT";
+      }
+    }
+    demoDog = { ...st, phase: "done", result, hp: t?.hp, shields: t?.shields };
+    pushTicker(dogTicker("done", st.target_owner, result));
+  } else if (!st) {
+    // เปิดหน้ามา 15 วินาทีหมาค่อยออกรอบแรก (ให้หน้าโหลดเสร็จก่อน)
+    demoDog = { id: "idle", target_id: "", target_owner: "", phase: "done", strike_at: 0, next_at: now + 15_000 };
+  } else if (st.phase === "done" && now >= st.next_at) {
+    const alive = state.rows.filter((r) => r.status === "ALIVE");
+    const pool = alive.length > 1 ? alive.filter((r) => r.id !== st.target_id) : alive;
+    const target = pool[Math.floor(Math.random() * pool.length)];
+    if (!target) return;
+    demoDog = {
+      id: uid(),
+      target_id: target.id,
+      target_owner: target.owner_name,
+      phase: "run",
+      strike_at: now + DOG.runMs,
+      next_at: now + DOG.runMs + DEMO_DOG_INTERVAL,
+    };
+    pushTicker(dogTicker("run", target.owner_name));
+  }
+}
 
 const state = {
   ready: false,
@@ -428,6 +475,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
 
   if (url.pathname === "/api/village") {
     botTick();
+    demoDogTick();
     const player = url.searchParams.get("player") ?? "";
     const byOwner = new Map(state.rows.map((r) => [r.owner_uuid, r.id]));
     const snowmen: PublicSnowman[] = state.rows.map(({ owner_uuid, last_attacker_uuid, pin_code: _pin, ...rest }) => ({
@@ -435,7 +483,14 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       is_mine: !!player && owner_uuid === player,
       revenge_target_id: last_attacker_uuid ? (byOwner.get(last_attacker_uuid) ?? null) : null,
     }));
-    const res: VillageResponse = { snowmen: structuredClone(snowmen), ticker: [...state.ticker], inventory: { ...inv(player) } };
+    const d = demoDog;
+    const res: VillageResponse = {
+      snowmen: structuredClone(snowmen),
+      ticker: [...state.ticker],
+      inventory: { ...inv(player) },
+      dog: d && d.target_id ? { id: d.id, target_id: d.target_id, target_owner: d.target_owner, phase: d.phase, strike_at: d.strike_at, result: d.result, hp: d.hp, shields: d.shields } : null,
+      server_now: Date.now(),
+    };
     return res;
   }
 

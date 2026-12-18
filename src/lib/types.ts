@@ -31,6 +31,25 @@ export interface VillageResponse {
   snowmen: PublicSnowman[];
   ticker: string[];
   inventory: Inventory;
+  /** อีเวนต์หมาไอเนส (ล่าสุด) */
+  dog?: DogEvent | null;
+  /** เวลาเซิร์ฟเวอร์ (ms) ใช้เทียบนาฬิกาให้แอนิเมชันหมาตรงกันทุกเครื่อง */
+  server_now?: number;
+}
+
+/** หมาไอเนสวิ่งไปฉี่ใส่ตุ๊กตาแบบสุ่ม */
+export interface DogEvent {
+  id: string;
+  target_id: string;
+  target_owner: string;
+  /** วิ่ง (run) → ฉี่แล้ว (done) */
+  phase: "run" | "done";
+  /** เวลาที่ฉี่ (ms) */
+  strike_at: number;
+  /** ผลหลังฉี่ */
+  result?: "SHIELD_BROKEN" | "HIT" | "MELTED" | "MISSED";
+  hp?: number;
+  shields?: number;
 }
 
 export type WeaponType = "snowball" | "hairdryer" | "hot_water" | "fire";

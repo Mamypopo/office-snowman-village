@@ -262,3 +262,45 @@ export function rocketTargets(items: LayoutItem[], aim: { x: number; y: number }
   }
   return out.sort((a, b) => a.dist - b.dist).slice(0, ROCKET.maxTargets);
 }
+
+/* ------------------------------------------------------------------ */
+/* 🐕 หมาไอเนส: ทุก 10 นาทีวิ่งไปฉี่ใส่ตุ๊กตาที่ยังยืนอยู่ 1 ตัวแบบสุ่ม       */
+/* ------------------------------------------------------------------ */
+export const DOG = {
+  name: "หมาไอเนส 🐕",
+  /** p_attacker_uuid ที่ส่งให้ attack_snowman (ไม่ใช่ผู้เล่น → ไม่มีปุ่มเอาคืน ไม่นับสถิติถล่ม) */
+  uuid: "dog",
+  damage: 100,
+  intervalMs: 10 * 60_000,
+  /** เวลาวิ่งจากต้นไม้ไปถึงเป้า ก่อนยกขาฉี่ */
+  runMs: 8_000,
+};
+
+/** สถานะหมาที่เก็บไว้ (Redis / โหมดตัวอย่าง) */
+export interface DogState {
+  id: string;
+  target_id: string;
+  target_owner: string;
+  phase: "run" | "done";
+  strike_at: number;
+  /** ออกรอบถัดไปได้เมื่อไหร่ */
+  next_at: number;
+  result?: "SHIELD_BROKEN" | "HIT" | "MELTED" | "MISSED";
+  hp?: number;
+  shields?: number;
+}
+
+/** สุ่มเป้าหมายรอบใหม่: ตัวที่ยังยืนอยู่ ไม่ใช่เป้ารอบที่แล้ว (ถ้ายังมีตัวอื่นให้เลือก) */
+export function pickDogTarget<T extends { id: string; status: string }>(rows: T[], lastTargetId?: string, rand = Math.random) {
+  const alive = rows.filter((r) => r.status === "ALIVE");
+  const pool = alive.length > 1 ? alive.filter((r) => r.id !== lastTargetId) : alive;
+  return pool.length ? pool[Math.floor(rand() * pool.length)] : null;
+}
+
+export function dogTicker(phase: "run" | "done", owner: string, result?: DogState["result"]) {
+  if (phase === "run") return `🐕 ไอเนสหลุดสายจูง! วิ่งตรงไปหาตุ๊กตาของ ${owner} แล้ว…`;
+  if (result === "SHIELD_BROKEN") return `🐕💦 ไอเนสยกขาฉี่ใส่ตุ๊กตาของ ${owner} แต่โล่น้ำแข็งกันไว้ โล่แตก 1 ชั้น!`;
+  if (result === "MELTED") return `🐕💦 ไอเนสยกขาฉี่ใส่ตุ๊กตาของ ${owner} ละลายเป็นแอ่งเหลือง!`;
+  if (result === "HIT") return `🐕💦 ไอเนสยกขาฉี่ใส่ตุ๊กตาของ ${owner}!`;
+  return `🐕 ไอเนสวิ่งไปถึงแต่ตุ๊กตาของ ${owner} ละลายไปก่อนแล้ว เลยเดินกลับ`;
+}

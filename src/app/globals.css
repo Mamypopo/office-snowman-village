@@ -366,3 +366,23 @@ body {
   }
 }
 
+
+/* 🐕 หมาไอเนส: เด้งตอนวิ่ง · หยดฉี่ */
+.dog-run {
+  animation: dog-hop 0.32s ease-in-out infinite;
+}
+@keyframes dog-hop {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -18%; }
+}
+.dog-pee {
+  animation: dog-pee 0.5s ease-in infinite;
+}
+@keyframes dog-pee {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.6); }
+  40% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(10px) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dog-run, .dog-pee { animation: none; }
+}

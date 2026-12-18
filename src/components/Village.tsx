@@ -17,7 +17,7 @@ import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
-import { depthScale, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets, santaBagName } from "@/lib/constants";
+import { depthScale, DOG, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets, santaBagName } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
@@ -94,6 +94,19 @@ export default function Village() {
   const [placing, setPlacing] = useState<Placing | null>(null);
   /** จุดที่เล็งอยู่ (เปอร์เซ็นต์ของลาน) · locked = คลิกเลือกแล้ว รอกดยืนยัน */
   const [aim, setAim] = useState<{ x: number; y: number; locked: boolean } | null>(null);
+  /** หมาไอเนสที่กำลังวิ่งบนจอ (ตำแหน่งเป็นเปอร์เซ็นต์ของลาน) */
+  const [dogRun, setDogRun] = useState<{
+    id: string;
+    targetId: string;
+    from: { x: number; y: number };
+    to: { x: number; y: number };
+    durationMs: number;
+    peeing: boolean;
+    big: boolean;
+  } | null>(null);
+  /** นาฬิกาเซิร์ฟเวอร์ - นาฬิกาเครื่องนี้ (ms) */
+  const clockOffset = useRef(0);
+  const dogShown = useRef<{ id: string; resolved: boolean } | null>(null);
   const [santaTrigger, setSantaTrigger] = useState(0);
   const [yardScale, setYardScale] = useState(1);
   const [demo, setDemo] = useState<number | null>(null);
@@ -155,8 +168,10 @@ export default function Village() {
     const me = identityRef.current?.uuid ?? "";
     try {
       const res = await api<VillageResponse>(`/api/village?player=${encodeURIComponent(me)}`);
+      if (typeof res.server_now === "number") clockOffset.current = res.server_now - Date.now();
       // ข้อมูลเหมือนรอบก่อน → ไม่ต้อง setState (กันทั้งหมู่บ้านเรนเดอร์ใหม่ทุกรอบ poll)
-      const sig = JSON.stringify(res);
+      // (ไม่นับ server_now ที่เปลี่ยนทุกครั้ง)
+      const sig = JSON.stringify({ ...res, server_now: 0 });
       if (sig !== lastSig.current) {
         lastSig.current = sig;
         setData(res);
@@ -694,6 +709,53 @@ export default function Village() {
       setSelectedId(best);
     }
   };
+  // ---------- 🐕 หมาไอเนส ----------
+  const dog = data?.dog ?? null;
+  useEffect(() => {
+    if (!dog || booting) return; // หน้ายังโหลดไม่เสร็จ: ไม่ต้องวิ่ง (ไม่มีใครเห็น)
+    const shown = dogShown.current;
+    if (dog.phase === "run" && shown?.id !== dog.id) {
+      const left = dog.strike_at - clockOffset.current - Date.now();
+      if (left < 600) return; // มาไม่ทันดูตอนวิ่งแล้ว
+      const target = snowmen.find((x) => x.id === dog.target_id);
+      if (!target) return;
+      const to = top3Ids.has(target.id) ? (podiumPoint(target.id) ?? posOf(target)) : posOf(target);
+      dogShown.current = { id: dog.id, resolved: false };
+      // ยืนข้างๆ ตุ๊กตา (ไม่ทับตัว) แล้วยกขาใส่
+      const side = to.x > 50 ? -1 : 1;
+      setDogRun({
+        id: dog.id,
+        targetId: dog.target_id,
+        from: { x: 50, y: 47 },
+        to: { x: to.x + side * 2.2, y: to.y },
+        durationMs: left,
+        peeing: false,
+        big: top3Ids.has(target.id), // ตุ๊กตาบนแท่นขยายใหญ่ หมาก็ต้องใหญ่ตาม
+      });
+      const t1 = setTimeout(() => setDogRun((d) => (d?.id === dog.id ? { ...d, peeing: true } : d)), left);
+      const t2 = setTimeout(() => void refresh(), left + 400); // ถึงเวลาฉี่: ให้เซิร์ฟเวอร์ตัดสินผล
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+      };
+    }
+    if (dog.phase === "done" && shown?.id === dog.id && !shown.resolved) {
+      shown.resolved = true;
+      const target = snowmen.find((x) => x.id === dog.target_id);
+      const text =
+        dog.result === "SHIELD_BROKEN" ? "🛡️ โล่แตก!" : dog.result === "MELTED" ? "💦 ฉี่ใส่! ละลาย!" : dog.result === "HIT" ? `💦 -${DOG.damage}` : "🐕 ?";
+      if (dog.result !== "MISSED") setHits((h) => ({ ...h, [dog.target_id]: { key: Date.now(), text, impact: dog.result !== "SHIELD_BROKEN" } }));
+      if (target?.is_mine)
+        showToast(
+          dog.result === "SHIELD_BROKEN" ? "🐕💦 ไอเนสฉี่ใส่ตุ๊กตาของคุณ! โชคดีมีโล่กันไว้" : "🐕💦 ไอเนสฉี่ใส่ตุ๊กตาของคุณจนละลาย! ไปซ้อนก้อนหิมะคืนชีพเร็ว",
+          "boom",
+        );
+      const t = setTimeout(() => setDogRun((d) => (d?.id === dog.id ? null : d)), 1800);
+      return () => clearTimeout(t);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dog?.id, dog?.phase, booting]);
+
   const placingSnowman = placing?.kind === "move" ? (snowmen.find((x) => x.id === placing.id) ?? null) : null;
   const moveProblem =
     placing?.kind === "move" && aim ? placeProblem(aim.x, aim.y, snowmen.filter((x) => x.id !== placing.id)) : null;
@@ -875,6 +937,42 @@ export default function Village() {
                 />
               </div>
             ))}
+
+            {/* 🐕 หมาไอเนสวิ่งไปฉี่ */}
+            {dogRun && (
+              <motion.div
+                key={dogRun.id}
+                className="pointer-events-none absolute"
+                style={{ zIndex: zOf(dogRun.to.y) + 1, x: "-50%", y: "-100%" }}
+                initial={{ left: `${dogRun.from.x}%`, top: `${dogRun.from.y}%`, opacity: 0 }}
+                animate={{ left: `${dogRun.to.x}%`, top: `${dogRun.to.y}%`, opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: dogRun.durationMs / 1000, ease: "easeInOut", opacity: { duration: 0.4 } }}
+              >
+                <div
+                  className={dogRun.peeing ? "" : "dog-run"}
+                  style={{
+                    fontSize: SPRITE_BASE * ys * depthScale(dogRun.to.y) * (dogRun.big ? 0.75 : 0.55),
+                    lineHeight: 1,
+                    // อีโมจิหมาหันซ้าย: วิ่งไปทางขวาให้กลับด้าน · ฉี่ = เอียงยกขา
+                    transform: `scaleX(${dogRun.to.x > dogRun.from.x ? -1 : 1}) rotate(${dogRun.peeing ? -14 : 0}deg)`,
+                    transition: "transform .2s",
+                  }}
+                >
+                  🐕
+                </div>
+                {dogRun.peeing && (
+                  <span className="dog-pee absolute bottom-1 text-xl" style={{ [dogRun.to.x > dogRun.from.x ? "right" : "left"]: "-30%" }}>
+                    💦
+                  </span>
+                )}
+                {!dogRun.peeing && (
+                  <span className="absolute -top-5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-bold text-[var(--ink)] shadow">
+                    ไอเนส
+                  </span>
+                )}
+              </motion.div>
+            )}
 
             {/* เล็งจรวด: วงระเบิด + ดาเมจที่แต่ละตัวจะโดน */}
             {placing?.kind === "rocket" && aim && (
