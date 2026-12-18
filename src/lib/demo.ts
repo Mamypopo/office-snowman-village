@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaItem, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaBag, santaTicker, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -656,11 +656,10 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     const player = body.player_uuid;
     if ((state.santaClaim.get(player) ?? 0) > Date.now()) fail("ซานต้าเพิ่งให้ของคุณไป รอรอบหน้านะ 🎅", 429);
     state.santaClaim.set(player, Date.now() + 10_000);
-    const item: SantaItem = rollSantaItem();
-    inv(player)[item] += 1;
-    const info = ITEM_INFO[item];
-    pushTicker(`🎅 ${body.player_name || "ใครบางคน"} คว้าซานต้าทัน ได้ ${info.emoji} ${info.label}!`);
-    return { item, inventory: { ...inv(player) } };
+    const items: SantaItem[] = rollSantaBag();
+    for (const item of items) inv(player)[item] += 1;
+    pushTicker(santaTicker(body.player_name || "ใครบางคน", items));
+    return { item: items[0], items, inventory: { ...inv(player) } };
   }
 
   return fail(`โหมดตัวอย่างไม่รองรับ ${path}`, 404);

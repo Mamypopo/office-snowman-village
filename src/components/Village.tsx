@@ -17,7 +17,7 @@ import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
-import { depthScale, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets } from "@/lib/constants";
+import { depthScale, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets, santaBagName } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
@@ -589,14 +589,20 @@ export default function Village() {
   const catchSanta = async () => {
     if (!identity) return;
     try {
-      const r = await api<{ item: SantaItem; inventory: Inventory }>("/api/santa", {
+      const r = await api<{ item: SantaItem; items?: SantaItem[]; inventory: Inventory }>("/api/santa", {
         method: "POST",
         json: { player_uuid: identity.uuid, player_name: identity.name },
       });
       setData((d) => (d ? { ...d, inventory: r.inventory } : d));
       localStorage.setItem(INV_KEY, JSON.stringify(r.inventory));
-      const info = ITEM_INFO[r.item];
-      showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}`, "boom");
+      const items = r.items?.length ? r.items : [r.item];
+      const bag = santaBagName(items.length);
+      if (bag) {
+        showToast(`${bag}!! 🎅 โฮ่ โฮ่ โฮ่! ได้ ${items.length} ชิ้น: ${items.map((i) => `${ITEM_INFO[i].emoji} ${ITEM_INFO[i].label}`).join(" + ")}`, "boom");
+      } else {
+        const info = ITEM_INFO[items[0]];
+        showToast(`🎅 โฮ่ โฮ่ โฮ่! ได้ ${info.emoji} ${info.label} — ${info.desc}`, "boom");
+      }
     } catch (e) {
       showToast(e instanceof ApiError ? e.message : "ซานต้าหนีไปแล้ว!", "warn");
     }

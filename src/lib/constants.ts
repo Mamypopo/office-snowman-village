@@ -51,6 +51,31 @@ export function rollSantaItem(rand: () => number = Math.random): SantaItem {
   return "hairdryer";
 }
 
+/** โชคจากซานต้า: ถุงยักษ์ 1 ใน 50 ได้ 3 ชิ้น · ถุงใหญ่ 1 ใน 10 ได้ 2 ชิ้น · ปกติ 1 ชิ้น */
+export const SANTA_BAGS = { giant: { chance: 0.02, count: 3 }, big: { chance: 0.1, count: 2 } };
+
+/** สุ่มของทั้งถุง (แต่ละชิ้นสุ่มแยกกัน) */
+export function rollSantaBag(rand: () => number = Math.random): SantaItem[] {
+  const r = rand();
+  const count =
+    r < SANTA_BAGS.giant.chance ? SANTA_BAGS.giant.count
+    : r < SANTA_BAGS.giant.chance + SANTA_BAGS.big.chance ? SANTA_BAGS.big.count
+    : 1;
+  return Array.from({ length: count }, () => rollSantaItem(rand));
+}
+
+/** ชื่อถุงตามจำนวนชิ้น (null = ถุงปกติ) */
+export function santaBagName(count: number) {
+  return count >= SANTA_BAGS.giant.count ? "🎁🎁 ถุงยักษ์" : count >= SANTA_BAGS.big.count ? "🎁 ถุงใหญ่" : null;
+}
+
+/** ข้อความแถบข่าวตอนจับซานต้าได้ */
+export function santaTicker(name: string, items: SantaItem[]) {
+  const list = items.map((i) => `${ITEM_INFO[i].emoji} ${ITEM_INFO[i].label}`).join(" + ");
+  const bag = santaBagName(items.length);
+  return bag ? `${bag}! ${name} คว้าซานต้าได้ ${items.length} ชิ้น: ${list}!` : `🎅 ${name} คว้าซานต้าทัน ได้ ${list}!`;
+}
+
 /** พื้นที่ห้ามวางตุ๊กตา: แถบกลางลานทั้งแนว (ต้นคริสต์มาส + โพเดียม Top 3 + ทางเดินเข้าตึก) เป็นเปอร์เซ็นต์ของลาน */
 export const TREE_ZONE = { x1: 34, x2: 66, y1: 0, y2: 100 };
 
