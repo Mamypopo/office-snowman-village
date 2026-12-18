@@ -360,13 +360,27 @@ export default function Village() {
     }
   };
 
-  const revive = async (s: PublicSnowman, pin?: string): Promise<boolean> => {
+  /** เริ่มมินิเกมซ้อนก้อนหิมะ (ให้เซิร์ฟเวอร์จดเวลาเริ่ม) */
+  const reviveStart = async (s: PublicSnowman): Promise<boolean> => {
+    if (!identity) return false;
+    try {
+      await api(`/api/snowmen/${s.id}/revive`, { method: "POST", json: { player_uuid: identity.uuid, start: true } });
+      return true;
+    } catch (e) {
+      showToast(e instanceof ApiError ? e.message : "เริ่มปั้นไม่สำเร็จ", "warn");
+      void refresh();
+      return false;
+    }
+  };
+
+  /** game = true: เล่นมินิเกมจบแล้ว ขอคืนชีพ · ไม่มี game: ยืนยัน PIN อย่างเดียว */
+  const revive = async (s: PublicSnowman, pin?: string, game?: boolean): Promise<boolean> => {
     if (!identity) return false;
     setBusy(true);
     try {
       const r = await api<{ revived: boolean; identity?: Identity }>(`/api/snowmen/${s.id}/revive`, {
         method: "POST",
-        json: { player_uuid: identity.uuid, pin_code: pin },
+        json: { player_uuid: identity.uuid, pin_code: pin, game },
       });
       if (r.identity) {
         saveIdentity(r.identity);
@@ -789,6 +803,8 @@ export default function Village() {
             onUnlike={() => unlike(selected)}
             onAttack={(w) => attack(selected, w)}
             onRevive={(pin) => revive(selected, pin)}
+            onReviveStart={() => reviveStart(selected)}
+            onReviveGame={() => revive(selected, undefined, true)}
             onShield={() => applyShield(selected)}
             onHeal={() => heal(selected)}
             onRevenge={() => revenge(selected)}

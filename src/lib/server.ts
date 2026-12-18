@@ -38,6 +38,7 @@ export const keys = {
   santaDefense: (uuid: string, day: string) => `santa:def:${uuid}:${day}`,
   pinFail: (id: string) => `pinfail:${id}`,
   editCooldown: (id: string) => `edit:cooldown:${id}`,
+  reviveStart: (id: string) => `revive:start:${id}`,
 };
 
 export async function pushTicker(message: string) {

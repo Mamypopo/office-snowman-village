@@ -3,7 +3,7 @@
  * จำลอง API ทั้งหมดไว้ในหน่วยความจำของเบราว์เซอร์ ไม่ต้องต่อ Supabase / Redis
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
-import { ATTACK_COOLDOWN_SEC, DEFENSE_ITEMS, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, rollSantaItem, SANTA_DEFENSE_DAILY, WEAPON_DAMAGE } from "./constants";
+import { ATTACK_COOLDOWN_SEC, DEFENSE_ITEMS, EMPTY_INVENTORY, ITEM_INFO, MITTEN_HEAL, pickPosition, REVIVE_MIN_MS, rollSantaItem, SANTA_DEFENSE_DAILY, WEAPON_DAMAGE } from "./constants";
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
@@ -229,6 +229,8 @@ const WISHES = [
   "ขอให้กาแฟในออฟฟิศไม่หมด", "ปีหน้าขอทีมน่ารักแบบนี้อีก", "ขอให้ OT น้อยลงหน่อยนะ", "อยากได้คีย์บอร์ดใหม่",
   "ขอให้ลูกค้าใจดีทุกคน", "ขอให้ถูกหวยรางวัลที่ 1 🤞",
 ];
+
+const demoReviveStart = new Map<string, number>();
 
 const state = {
   ready: false,
@@ -535,14 +537,26 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
           viaPin = true;
         }
         const wasMelted = s.status === "MELTED";
-        if (wasMelted) {
+        const b = body as unknown as { start?: boolean; game?: boolean };
+        if (b.start === true) {
+          if (!wasMelted) fail("ตุ๊กตายังไม่ละลาย ไม่ต้องปั้นคืนชีพ", 400);
+          const prev = demoReviveStart.get(s.id);
+          if (!prev || Date.now() - prev > 300_000) demoReviveStart.set(s.id, Date.now());
+          return { ok: true, started: true };
+        }
+        let revived = false;
+        if (wasMelted && b.game === true) {
+          const t = demoReviveStart.get(s.id);
+          if (!t || Date.now() - t < REVIVE_MIN_MS) fail("ซ้อนก้อนหิมะให้ครบก่อนนะ ⛄", 400);
+          demoReviveStart.delete(s.id);
           s.status = "ALIVE";
           s.hp = s.max_hp;
-          pushTicker(`✨ ${s.owner_name} ปั้น "${s.snowman_name}" คืนชีพแล้ว! ระวังโดนเอาคืนนะ!`);
+          revived = true;
+          pushTicker(`✨ ${s.owner_name} ซ้อนก้อนหิมะปั้น "${s.snowman_name}" คืนชีพแล้ว! ระวังโดนเอาคืนนะ!`);
         }
         return {
           ok: true,
-          revived: wasMelted,
+          revived,
           identity: viaPin ? { uuid: s.owner_uuid, name: s.owner_name, dept: s.department } : undefined,
         };
       }

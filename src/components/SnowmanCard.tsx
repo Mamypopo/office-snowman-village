@@ -1,12 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import { Heart, HeartCrack, X, Crosshair, Loader2, KeyRound, Pencil, ZoomIn } from "lucide-react";
 import type { Inventory, PublicSnowman, WeaponType } from "@/lib/types";
 import { ITEM_INFO, MITTEN_HEAL, WEAPON_DAMAGE } from "@/lib/constants";
 import { damageState } from "./SnowmanSprite";
 import DamagedSnowman from "./DamagedSnowman";
+import StackGame from "./StackGame";
 
 interface Props {
   s: PublicSnowman;
@@ -20,7 +21,12 @@ interface Props {
   onLike: () => void;
   onUnlike: () => void;
   onAttack: (w: WeaponType) => void;
+  /** ยืนยัน PIN (ใช้เครื่องอื่น) */
   onRevive: (pin?: string) => Promise<boolean>;
+  /** เริ่มมินิเกมซ้อนก้อนหิมะ */
+  onReviveStart: () => Promise<boolean>;
+  /** เล่นมินิเกมจบ: ขอคืนชีพ */
+  onReviveGame: () => Promise<boolean>;
   onShield: () => void;
   /** ใช้ถุงมือปั้นหิมะเติม HP ตุ๊กตาตัวเอง */
   onHeal: () => void;
@@ -31,30 +37,14 @@ interface Props {
   onEdit: () => void;
 }
 
-const REVIVE_TAPS = 3;
-
 export default function SnowmanCard({
-  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onShield, onHeal, onRevenge, onZoom, onEdit,
+  s, rank, inventory, cooldownLeft, busy, onClose, liked, onLike, onUnlike, onAttack, onRevive, onReviveStart, onReviveGame, onShield, onHeal, onRevenge, onZoom, onEdit,
 }: Props) {
   const state = damageState(s);
   const hpPct = Math.max(0, (s.hp / s.max_hp) * 100);
-  const [taps, setTaps] = useState(0);
-  const tapTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [gameOpen, setGameOpen] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState("");
-
-  const tapRevive = async () => {
-    const n = taps + 1;
-    setTaps(n);
-    if (tapTimer.current) clearTimeout(tapTimer.current);
-    if (n >= REVIVE_TAPS) {
-      const ok = await onRevive();
-      if (!ok) setTaps(0);
-      return;
-    }
-    // ต้องคลิกรัวๆ: ห่างเกิน 2.5 วินาทีเริ่มนับใหม่
-    tapTimer.current = setTimeout(() => setTaps(0), 2500);
-  };
 
   const weapons: { w: WeaponType; label: string; emoji: string; count?: number }[] = [
     { w: "snowball", label: "ปาบอลหิมะ", emoji: "❄️" },
@@ -135,17 +125,11 @@ export default function SnowmanCard({
             <>
               {state === "melted" ? (
                 <button
-                  onClick={tapRevive}
+                  onClick={() => setGameOpen(true)}
                   disabled={busy}
-                  className="relative w-full overflow-hidden rounded-2xl bg-sky-500 py-3 font-display text-lg text-white shadow-lg transition active:scale-95"
+                  className="w-full rounded-2xl bg-sky-500 py-3 font-display text-lg text-white shadow-lg transition hover:brightness-110 active:scale-95"
                 >
-                  <span
-                    className="absolute inset-y-0 left-0 bg-sky-300/60 transition-all"
-                    style={{ width: `${(taps / REVIVE_TAPS) * 100}%` }}
-                  />
-                  <span className="relative">
-                    {busy ? <Loader2 className="mx-auto animate-spin" /> : `👐 ปั้นหิมะรัวๆ! (${taps}/${REVIVE_TAPS})`}
-                  </span>
+                  ⛄ ซ้อนก้อนหิมะคืนชีพ!
                 </button>
               ) : (
                 <>
@@ -247,6 +231,16 @@ export default function SnowmanCard({
           )}
         </div>
       </motion.div>
+      <AnimatePresence>
+        {gameOpen && (
+          <StackGame
+            snowmanName={s.snowman_name}
+            onStart={onReviveStart}
+            onFinish={onReviveGame}
+            onClose={() => setGameOpen(false)}
+          />
+        )}
+      </AnimatePresence>
     </motion.div>
   );
 }

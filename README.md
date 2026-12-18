@@ -64,5 +64,6 @@ https://<โดเมน>/?name=เจ&dept=IT
 | `village:ticker` | ข่าว 15 รายการล่าสุด (LPUSH + LTRIM) |
 | `inventory:{uuid}` | จำนวนอาวุธลับที่ได้จากซานต้า (hash) |
 | `santa:claim:{uuid}` | กันคลิกซานต้ารัวๆ (EX 60) |
+| `revive:start:{snowman_id}` | เวลาเริ่มมินิเกมซ้อนก้อนหิมะ คืนชีพได้เมื่อผ่านไป ≥ 8 วินาที (EX 600) |
 | `santa:def:{uuid}:{YYYY-MM-DD}` | นับถุงมือ + โล่ที่ได้จากซานต้าวันนี้ (เพดาน 8) |
 | `pinfail:{snowman_id}` | นับครั้งที่ใส่ PIN ผิด (EX 600) |

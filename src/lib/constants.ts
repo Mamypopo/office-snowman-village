@@ -146,3 +146,6 @@ export function displayX(pos_x: number) {
   if (pos_x <= TREE_ZONE.x1 || pos_x >= TREE_ZONE.x2) return pos_x;
   return pos_x < 50 ? TREE_ZONE.x1 - 1.5 : TREE_ZONE.x2 + 1.5;
 }
+
+/** มินิเกมซ้อนก้อนหิมะ: ต้องเริ่มเกมก่อนอย่างน้อยกี่มิลลิวินาทีถึงจะคืนชีพได้ (กันยิง API ข้ามเกม) */
+export const REVIVE_MIN_MS = 8000;
