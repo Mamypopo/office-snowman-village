@@ -28,7 +28,7 @@ export const SANTA_DROPS: [SantaItem, number][] = [
   ["fire", 12],
 ];
 
-export const TREE_LEVELS = { lights: 10, star: 25, gifts: 50 } as const;
+export const TREE_LEVELS = { lights: 5, star: 15, gifts: 25 } as const;
 
 export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: string }> = {
   hairdryer: { label: "ไดร์เป่าผม", emoji: "💨", desc: "เป่าลด 60 HP" },
