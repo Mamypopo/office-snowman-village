@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { clean, handleError, isUuid, json, pushTicker, supabaseAdmin } from "@/lib/server";
 import { pickPosition } from "@/lib/constants";
+import { layersPathOf, MAX_LAYERS_BYTES, parseLayers } from "@/lib/layers";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export async function POST(req: NextRequest) {
     const wish_message = clean(form.get("wish_message"), 280);
     const pin_code = clean(form.get("pin_code"), 4);
     const has_shield = form.get("has_shield") === "true";
+    const layersFile = form.get("layers");
 
     if (!isUuid(owner_uuid)) return json({ error: "ไม่พบรหัสผู้เล่น" }, 400);
     if (!owner_name || !department || !snowman_name || !wish_message)
@@ -26,6 +28,12 @@ export async function POST(req: NextRequest) {
     if (image.size > MAX_IMAGE_BYTES) return json({ error: "ไฟล์รูปใหญ่เกินไป" }, 400);
     const isWebp = image.type === "image/webp";
     if (!isWebp && image.type !== "image/png") return json({ error: "รองรับเฉพาะรูป webp/png" }, 400);
+    // ชิ้นส่วนสำหรับแก้ไขทีหลัง (ไม่บังคับ ถ้าผิดรูปแบบก็แค่ไม่เก็บ)
+    let layersText: string | null = null;
+    if (layersFile instanceof File && layersFile.size > 0 && layersFile.size <= MAX_LAYERS_BYTES) {
+      const t = await layersFile.text();
+      if (parseLayers(t)) layersText = t;
+    }
 
     const db = supabaseAdmin();
     const { data: existing, error: exErr } = await db.from("snowmen").select("id, pos_x, pos_y, owner_uuid, status");
@@ -40,6 +48,12 @@ export async function POST(req: NextRequest) {
       .upload(path, image, { contentType: image.type, upsert: false, cacheControl: "31536000" });
     if (upErr) throw upErr;
     const image_url = db.storage.from("snowmen").getPublicUrl(path).data.publicUrl;
+    const lpath = layersPathOf(path);
+    if (layersText)
+      await db.storage
+        .from("snowmen")
+        .upload(lpath, new Blob([layersText], { type: "application/json" }), { contentType: "application/json", upsert: false, cacheControl: "31536000" })
+        .catch(() => undefined);
 
     const pos = pickPosition(existing ?? []);
     const { error } = await db.from("snowmen").insert({
@@ -47,7 +61,7 @@ export async function POST(req: NextRequest) {
       image_url, ...pos, has_shield,
     });
     if (error) {
-      await db.storage.from("snowmen").remove([path]);
+      await db.storage.from("snowmen").remove([path, lpath]);
       if (error.code === "23505") return json({ error: "คุณปั้นตุ๊กตาหิมะไปแล้ว (1 คน 1 ตัว)" }, 409);
       throw error;
     }

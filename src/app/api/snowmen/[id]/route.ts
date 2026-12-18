@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { clean, handleError, isUuid, json, keys, pushTicker, redis, supabaseAdmin } from "@/lib/server";
+import { layersPathOf, MAX_LAYERS_BYTES, parseLayers } from "@/lib/layers";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const snowman_name = clean(form.get("snowman_name"), 40);
     const wish_message = clean(form.get("wish_message"), 280);
     const image = form.get("image");
+    const layersFile = form.get("layers");
     if (!snowman_name || !wish_message) return json({ error: "กรอกชื่อตุ๊กตาและคำอธิษฐานให้ครบนะ" }, 400);
 
     const db = supabaseAdmin();
@@ -60,17 +62,28 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
         .upload(newPath, image, { contentType: image.type, upsert: false, cacheControl: "31536000" });
       if (upErr) throw upErr;
       patch.image_url = db.storage.from("snowmen").getPublicUrl(newPath).data.publicUrl;
+      if (layersFile instanceof File && layersFile.size > 0 && layersFile.size <= MAX_LAYERS_BYTES) {
+        const t = await layersFile.text();
+        if (parseLayers(t))
+          await db.storage
+            .from("snowmen")
+            .upload(layersPathOf(newPath), new Blob([t], { type: "application/json" }), { contentType: "application/json", upsert: false, cacheControl: "31536000" })
+            .catch(() => undefined);
+      }
     }
 
     const { error } = await db.from("snowmen").update(patch).eq("id", id);
     if (error) {
-      if (newPath) await db.storage.from("snowmen").remove([newPath]);
+      if (newPath) await db.storage.from("snowmen").remove([newPath, layersPathOf(newPath)]);
       throw error;
     }
     // ลบรูปเก่าทิ้ง (ไม่สำเร็จก็ไม่เป็นไร)
     if (newPath) {
       const old = String(s.image_url).split("/snowmen/").pop();
-      if (old) await db.storage.from("snowmen").remove([decodeURIComponent(old)]).catch(() => undefined);
+      if (old) {
+        const oldPath = decodeURIComponent(old.split("?")[0]);
+        await db.storage.from("snowmen").remove([oldPath, layersPathOf(oldPath)]).catch(() => undefined);
+      }
     }
 
     await pushTicker(`✏️ ${s.owner_name} ปรับโฉม "${snowman_name}" ใหม่ ไปส่องกันเร็ว!`);

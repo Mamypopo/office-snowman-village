@@ -7,6 +7,9 @@ import {
 } from "lucide-react";
 import { STICKERS, STICKER_CATS, STICKER_MAP, stickerUrl, type StickerCat, type StickerDef } from "@/lib/stickers";
 import { api, ApiError, loadPin, savePin } from "@/lib/client";
+import { demoLayersUrl } from "@/lib/demo";
+import { layersUrlOf, type SnowmanLayers } from "@/lib/layers";
+import ColorWheel from "./ColorWheel";
 import type { Identity, PublicSnowman } from "@/lib/types";
 
 const W = 300;
@@ -615,6 +618,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   const [snowSize, setSnowSize] = useState(22);
   const [paintSize, setPaintSize] = useState(5);
   const [paintColor, setPaintColor] = useState(PAINT_COLORS[0].c);
+  const [wheelOpen, setWheelOpen] = useState(false);
   const [stickers, setStickers] = useState<Placed[]>([]);
   const [selected, setSelected] = useState<number | null>(null);
   const [undoCount, setUndoCount] = useState(0);
@@ -677,14 +681,59 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     return () => cancelAnimationFrame(rafRef.current);
   }, []);
 
-  // โหมดแก้ไข: วาดรูปเดิมลงเลเยอร์ล่างสุด
+  // โหมดแก้ไข: ถ้ามีไฟล์ชิ้นส่วน → หิมะ+พู่กันลงเลเยอร์ล่าง สติกเกอร์/รูปที่อัปกลับมาเป็นชิ้นที่ลากได้
+  // ตุ๊กตารุ่นเก่า (ไม่มีไฟล์ชิ้นส่วน) → วาดรูปเดิมทั้งภาพลงเลเยอร์ล่างสุด
   useEffect(() => {
     if (!editing) return;
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => ctxOf(baseRef.current)?.drawImage(img, 0, 0, W, H);
-    img.onerror = () => setError("โหลดรูปเดิมไม่สำเร็จ ปั้นใหม่ทับได้เลย หรือแก้แค่ชื่อ/คำอธิษฐานก็ได้");
-    img.src = editing.image_url;
+    let live = true;
+    const loadImage = (src: string) =>
+      new Promise<HTMLImageElement>((res, rej) => {
+        const img = new Image();
+        img.crossOrigin = "anonymous";
+        img.onload = () => res(img);
+        img.onerror = rej;
+        img.src = src;
+      });
+    const flat = () =>
+      loadImage(editing.image_url).then(
+        (img) => live && ctxOf(baseRef.current)?.drawImage(img, 0, 0, W, H),
+        () => live && setError("โหลดรูปเดิมไม่สำเร็จ ปั้นใหม่ทับได้เลย หรือแก้แค่ชื่อ/คำอธิษฐานก็ได้"),
+      );
+    const fromLayers = async () => {
+      const lu = demoLayersUrl(editing.image_url) ?? layersUrlOf(editing.image_url);
+      if (!lu) return false;
+      const r = await fetch(lu).catch(() => null);
+      if (!r?.ok) return false;
+      const L = (await r.json().catch(() => null)) as SnowmanLayers | null;
+      if (L?.v !== 1) return false;
+      const under = await loadImage(L.under);
+      if (!live) return true;
+      // รูปที่อัปแปะ → สร้างเป็นสติกเกอร์รูปใหม่ในเซสชันนี้ (ใส่ในถาด "รูปของฉัน" ด้วย)
+      const idMap: Record<string, string> = {};
+      const defs: StickerDef[] = [];
+      for (const [k, p] of Object.entries(L.photos ?? {})) {
+        const def: StickerDef = { id: `photo_${photoSeq++}`, label: "รูปของฉัน", w: p.w, h: p.h, svg: "", src: p.src };
+        PHOTO_MAP[def.id] = def;
+        idMap[k] = def.id;
+        defs.push(def);
+      }
+      ctxOf(baseRef.current)?.drawImage(under, 0, 0, W, H);
+      setPhotos((list) => [...list, ...defs]);
+      setStickers(
+        L.stickers
+          .map((p) => ({ uid: uidSeq++, type: idMap[p.type] ?? p.type, x: p.x, y: p.y, scale: p.scale, rot: p.rot }))
+          .filter((p) => defOf(p.type)),
+      );
+      return true;
+    };
+    fromLayers()
+      .catch(() => false)
+      .then((ok) => {
+        if (!ok && live) void flat();
+      });
+    return () => {
+      live = false;
+    };
     // โหลดครั้งเดียวตอนเปิด (หน้าหลัก poll ทุก 8 วิ object เปลี่ยนตลอด ห้ามวาดทับงานที่กำลังแก้)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editing?.id]);
@@ -996,13 +1045,12 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   // ---------- บันทึก ----------
   const hasShield = stickers.some((s) => defOf(s.type)?.shield);
 
-  const exportBlob = async (): Promise<Blob> => {
+  /** รูปเดิม + หิมะ + พู่กัน (ยังไม่มีสติกเกอร์) ที่ 2 เท่าของกระดาน */
+  const renderUnder = () => {
     // วาดเลเยอร์หิมะสดๆ อีกรอบ ให้แน่ใจว่าไม่ค้างเฟรม
     if (!tmpRef.current) tmpRef.current = [makeCanvas(FX), makeCanvas(FX)];
     const snow = makeCanvas();
     renderSnow(snow.getContext("2d")!, mask(), crease(), tmpRef.current);
-
-    // บันทึกที่ 2 เท่าของกระดาน: สติกเกอร์ SVG/รูปที่อัปจะคมเวลาดูใกล้ๆ
     const out = makeCanvas(EXPORT_SCALE);
     const ctx = out.getContext("2d")!;
     ctx.scale(EXPORT_SCALE, EXPORT_SCALE);
@@ -1010,6 +1058,43 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     ctx.drawImage(baseRef.current!, 0, 0, W, H);
     ctx.drawImage(snow, 0, 0);
     ctx.drawImage(paintRef.current!, 0, 0);
+    return { out, ctx };
+  };
+
+  /** ไฟล์ชิ้นส่วนไว้เปิดแก้ไขทีหลัง (สติกเกอร์/รูปที่อัป ยังลากได้) */
+  const exportLayers = async (): Promise<Blob | null> => {
+    try {
+      const webpUrl = (c: HTMLCanvasElement) => {
+        const u = c.toDataURL("image/webp", 0.85);
+        return u.startsWith("data:image/webp") ? u : c.toDataURL("image/png");
+      };
+      const photos: SnowmanLayers["photos"] = {};
+      for (const p of stickers) {
+        const def = PHOTO_MAP[p.type];
+        if (!def || photos[p.type]) continue;
+        const img = await loadStickerImg(def);
+        const c = document.createElement("canvas");
+        c.width = img.naturalWidth;
+        c.height = img.naturalHeight;
+        c.getContext("2d")!.drawImage(img, 0, 0);
+        photos[p.type] = { w: def.w, h: def.h, src: webpUrl(c) };
+      }
+      const layers: SnowmanLayers = {
+        v: 1,
+        under: webpUrl(renderUnder().out),
+        stickers: stickers.map(({ type, x, y, scale, rot }) => ({ type, x, y, scale, rot })),
+        photos,
+      };
+      const blob = new Blob([JSON.stringify(layers)], { type: "application/json" });
+      return blob.size <= 3 * 1024 * 1024 ? blob : null;
+    } catch {
+      return null; // เก็บชิ้นส่วนไม่ได้ก็แค่แก้ไขทีหลังเป็นภาพแบน ไม่ขวางการบันทึก
+    }
+  };
+
+  const exportBlob = async (): Promise<Blob> => {
+    // บันทึกที่ 2 เท่าของกระดาน: สติกเกอร์ SVG/รูปที่อัปจะคมเวลาดูใกล้ๆ
+    const { out, ctx } = renderUnder();
     for (const p of stickers) {
       const def = defOf(p.type);
       if (!def) continue;
@@ -1053,6 +1138,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       if (dirty.current) {
         const blob = await exportBlob();
         fd.append("image", blob, blob.type === "image/webp" ? "snowman.webp" : "snowman.png");
+        const layers = await exportLayers();
+        if (layers) fd.append("layers", layers, "layers.json");
       }
       await api(`/api/snowmen/${editing.id}`, { method: "PATCH", body: fd });
       onCreated();
@@ -1091,6 +1178,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       fd.append("wish_message", wish.trim());
       fd.append("pin_code", pin);
       fd.append("has_shield", String(hasShield));
+      const layers = await exportLayers();
+      if (layers) fd.append("layers", layers, "layers.json");
       await api("/api/snowmen", { method: "POST", body: fd });
       savePin(pin);
       onCreated();
@@ -1170,7 +1259,26 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                       style={{ background: p.c }}
                     />
                   ))}
+                  <button
+                    title="เลือกสีเองจากวงล้อสี"
+                    aria-label="วงล้อสี"
+                    aria-expanded={wheelOpen}
+                    onClick={() => setWheelOpen((o) => !o)}
+                    className={`relative h-8 w-8 rounded-full border-2 transition ${
+                      wheelOpen || !PAINT_COLORS.some((p) => p.c === paintColor) ? "scale-110 border-[var(--ink)]" : "border-white"
+                    }`}
+                    style={{ background: "conic-gradient(#f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00)" }}
+                  >
+                    {!PAINT_COLORS.some((p) => p.c === paintColor) && (
+                      <span className="absolute inset-[7px] rounded-full border border-white" style={{ background: paintColor }} />
+                    )}
+                  </button>
                 </div>
+                {wheelOpen && (
+                  <div className="rounded-2xl bg-white/80 p-3">
+                    <ColorWheel value={paintColor} onChange={setPaintColor} />
+                  </div>
+                )}
                 <label className="panel-label">
                   ขนาดเส้น: {paintSize}px
                   <input type="range" min={2} max={20} value={paintSize} onChange={(e) => setPaintSize(+e.target.value)} />
@@ -1366,7 +1474,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
             </p>
             {editing && (
               <p className="rounded-xl bg-white/70 px-3 py-1.5 text-center text-xs text-slate-600">
-                รูปเดิมอยู่ชั้นล่างสุด · ปั้น/วาด/แปะทับได้ · ใช้ "แกะสลัก" ลบบางส่วน · หรือ "ล้างทั้งหมด" เพื่อปั้นใหม่
+                สติกเกอร์และรูปที่แปะไว้ ลากย้าย/ย่อขยายได้ (ตุ๊กตาที่ปั้นก่อนมีระบบนี้จะเป็นภาพเดียว) · หิมะกับเส้นพู่กันใช้ "แกะสลัก" ลบได้ · หรือ "ล้างทั้งหมด" เพื่อปั้นใหม่
               </p>
             )}
             {hasShield && !editing && (
@@ -1441,7 +1549,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                     {photoBusy ? <Loader2 size={15} className="animate-spin" /> : <ImagePlus size={15} />} อัปรูปมาแปะ
                   </button>
                   <p className="text-[11px] leading-snug text-slate-500">
-                    รูปจะถูกรวมเป็นภาพเดียวกับตุ๊กตาตอนบันทึก ทุกคนในบริษัทจะเห็น ใช้รูปที่สุภาพนะ
+                    รูปจะแปะบนตุ๊กตาให้ทุกคนในบริษัทเห็น ใช้รูปที่สุภาพนะ · กลับมาแก้ไขทีหลังยังลากย้าย/ย่อขยายได้
                   </p>
                 </div>
               )}

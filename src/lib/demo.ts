@@ -7,6 +7,9 @@ import { ATTACK_COOLDOWN_SEC, DEFENSE_ITEMS, EMPTY_INVENTORY, ITEM_INFO, MITTEN_
 import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
 
 const DEMO_KEY = "osv_demo";
+const demoLayers = new Map<string, string>();
+/** URL ไฟล์ชิ้นส่วนของรูปในโหมดตัวอย่าง (ไม่มี = null) */
+export const demoLayersUrl = (imageUrl: string) => demoLayers.get(imageUrl) ?? null;
 export const DEMO_COUNTS = [5, 12, 30, 55] as const;
 const DEFAULT_COUNT = 30;
 
@@ -417,6 +420,12 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     return res;
   }
 
+  /** โหมดตัวอย่าง: เก็บไฟล์ชิ้นส่วนคู่กับ blob URL ของรูป */
+  const keepLayers = (imageUrl: string, fd: FormData) => {
+    const l = fd.get("layers");
+    if (l instanceof Blob && l.size > 0) demoLayers.set(imageUrl, URL.createObjectURL(l));
+  };
+
   if (url.pathname === "/api/snowmen" && init?.method === "POST") {
     const fd = init.body as FormData;
     const get = (k: string) => String(fd.get(k) ?? "").trim();
@@ -427,6 +436,8 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     if (!(image instanceof Blob)) fail("ไม่พบรูปตุ๊กตา", 400);
     const id = uid();
     const has_shield = get("has_shield") === "true";
+    const imageUrl = URL.createObjectURL(image as Blob);
+    keepLayers(imageUrl, fd);
     state.rows.push({
       id,
       owner_uuid,
@@ -435,7 +446,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       snowman_name: get("snowman_name"),
       wish_message: get("wish_message"),
       pin_code: get("pin_code"),
-      image_url: URL.createObjectURL(image as Blob),
+      image_url: imageUrl,
       ...pickPosition(state.rows, Math.random),
       hp: 100,
       max_hp: 100,
@@ -463,7 +474,10 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     s.snowman_name = get("snowman_name");
     s.wish_message = get("wish_message");
     const image = fd.get("image");
-    if (image instanceof Blob && image.size > 0) s.image_url = URL.createObjectURL(image);
+    if (image instanceof Blob && image.size > 0) {
+      s.image_url = URL.createObjectURL(image);
+      keepLayers(s.image_url, fd);
+    }
     pushTicker(`✏️ ${s.owner_name} ปรับโฉม "${s.snowman_name}" ใหม่ ไปส่องกันเร็ว!`);
     return { ok: true, image_url: s.image_url };
   }
