@@ -294,6 +294,15 @@ export default function Village() {
     const r = yardRef.current!.getBoundingClientRect();
     return { x: ((clientX - r.left) / r.width) * 100, y: ((clientY - r.top) / r.height) * 100 };
   };
+  /** จุดเท้าของตุ๊กตาบนแท่น Top 3 เป็นเปอร์เซ็นต์ของลาน (อ่านจากตำแหน่งจริงบนจอ) */
+  const podiumPoint = (id: string) => {
+    const yard = yardRef.current;
+    const el = yard?.querySelector<HTMLElement>(`.podium-spot [data-snowman-id="${id}"]`);
+    if (!yard || !el) return null;
+    const yr = yard.getBoundingClientRect();
+    const r = el.getBoundingClientRect();
+    return { x: ((r.left + r.width / 2 - yr.left) / yr.width) * 100, y: ((r.bottom - yr.top) / yr.height) * 100 };
+  };
   const cancelPlacing = () => {
     setPlacing(null);
     setAim(null);
@@ -814,7 +823,7 @@ export default function Village() {
                 {podiumOrder.map((s, i) => {
                   const rank = i === 1 ? 1 : i === 0 ? 2 : 3;
                   return (
-                    <div key={i} className="flex w-[96px] flex-col items-center">
+                    <div key={i} className="podium-spot flex w-[96px] flex-col items-center">
                       {s ? (
                         <>
                           <span className="text-xl drop-shadow">{["👑", "🥈", "🥉"][rank - 1]}</span>
@@ -885,7 +894,8 @@ export default function Village() {
                 {aimTargets.map((t) => {
                   const sm = snowmen.find((x) => x.id === t.id);
                   if (!sm) return null;
-                  const p = posOf(sm);
+                  // ตัวบนแท่น: วางป้ายที่ตัวจริงบนโพเดียม (ตำแหน่งบนจอต่างจากจุดยืนในลาน)
+                  const p = top3Ids.has(sm.id) ? (podiumPoint(sm.id) ?? posOf(sm)) : posOf(sm);
                   return (
                     <span
                       key={t.id}

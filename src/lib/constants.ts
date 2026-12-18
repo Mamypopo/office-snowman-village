@@ -212,9 +212,23 @@ export function top3Of<T extends { id: string; likes_count: number; created_at: 
 
 /** ตำแหน่งที่แสดงบนลานจริงของทุกตัวที่ยืนบนลาน (ตัดตัวบนแท่น Top 3 ออก) เรียงตาม created_at เหมือนหน้าเว็บ */
 export function yardLayout(items: LayoutItem[]) {
-  const top = new Set(top3Of(items).map((s) => s.id));
-  return resolveLayout(items.filter((s) => !top.has(s.id)));
+  const top = top3Of(items);
+  const ids = new Set(top.map((s) => s.id));
+  const layout = resolveLayout(items.filter((s) => !ids.has(s.id)));
+  top.forEach((s, i) => layout.set(s.id, PODIUM_SPOTS[i]));
+  return layout;
 }
+
+/**
+ * จุดยืนของตุ๊กตาบนแท่น Top 3 (เปอร์เซ็นต์ของลาน ใช้คำนวณวงระเบิดจรวด)
+ * แท่นอยู่กลางล่างของลาน: อันดับ 1 ตรงกลางสูงสุด · อันดับ 2 ซ้าย · อันดับ 3 ขวา
+ * ความสูง (y) คงที่ทุกขนาดจอเพราะแท่นย่อขยายตามความสูงลาน · ระยะซ้าย-ขวาเฉลี่ยจากจอ 1366×768 (±5.8) กับ 1920×1080 (±8.1)
+ */
+export const PODIUM_SPOTS = [
+  { x: 50, y: 69 },
+  { x: 43, y: 78 },
+  { x: 57, y: 83.5 },
+];
 
 /** วางตุ๊กตาที่จุดนี้ได้ไหม: ในลาน · นอกแถบกลาง · ไม่ทับตัวอื่น (คืนข้อความเหตุผลถ้าไม่ได้) */
 export function placeProblem(
@@ -241,7 +255,7 @@ export function rocketTargets(items: LayoutItem[], aim: { x: number; y: number }
   for (const s of items) {
     if (s.id === excludeId || s.status === "MELTED") continue;
     const p = layout.get(s.id);
-    if (!p) continue; // อยู่บนแท่น Top 3 ไม่ได้อยู่ในลาน
+    if (!p) continue;
     const d = Math.hypot((p.x - aim.x) / ROCKET.rx, (p.y - aim.y) / ROCKET.ry);
     if (d > 1) continue;
     out.push({ id: s.id, dist: d, damage: Math.round(ROCKET.center - (ROCKET.center - ROCKET.edge) * d) });
