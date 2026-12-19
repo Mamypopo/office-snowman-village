@@ -7,7 +7,7 @@ import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeom
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { CLAY, glowTexture, SoftShadow } from "./soft";
-import { DOG_RUN_EVENT, type DogRunCue } from "@/lib/constants";
+import { DOG_BOSS_EVENT, DOG_RUN_EVENT, dogScreen, type DogBossCue, type DogRunCue } from "@/lib/constants";
 
 /**
  * ของตกแต่งที่มีชีวิตในฉาก สไตล์ดินปั้น
@@ -626,13 +626,18 @@ const PEE = 36;
 const PEE_SEC = 2.8;
 
 type DogMode = "walk" | "sniff" | "bark" | "run" | "pee" | "home";
-type Bubble = "bark" | "ask" | "run" | "pee";
+type Bubble = "bark" | "ask" | "run" | "pee" | "butt" | "eat";
 const BUBBLE_SIZE: Record<Bubble, [number, number]> = {
   bark: [1.45, 1.13],
   ask: [2.3, 1.61],
   run: [2.3, 1.15],
   pee: [2.3, 1.15],
+  butt: [2.3, 1.15],
+  eat: [2.3, 1.15],
 };
+/** ขนาดปกติ / ร่างยักษ์ตอนเป็นบอส */
+const DOG_SCALE = 1.25;
+const BOSS_SCALE = 3.2;
 
 export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }) {
   const curve = useMemo(() => new THREE.CatmullRomCurve3(route, true, "centripetal", 0.5), [route]);
@@ -673,6 +678,12 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     dropIdx: 0,
     lastDrop: 0,
     puddleT: -99,
+    /** บอส: ร่างยักษ์ / หันก้น / กินไก่ */
+    boss: false,
+    butt: false,
+    eat: false,
+    scale: DOG_SCALE,
+    frame: 0,
   });
 
   // คำพูดของน้องเนส: เห่าสั้นๆ / ขอไก่ / ตอนออกล่า
@@ -680,8 +691,10 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
   const askTex = useTextTex(400, 280, (g, fam) => drawBubble(g, fam, ["มีไก่ 🍗", "ให้เนสไหม?"], 54), "ask-chicken2");
   const runTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["ไอเนสมาแล้ว!"], 56), "ines-run");
   const peeTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["ฉี่ใส่ซะเลย 💦"], 52), "ines-pee");
+  const buttTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["🍑 ตีก้นเลย! ×3"], 52), "ines-butt");
+  const eatTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["งั่มๆ ไก่ 🍗"], 54), "ines-eat");
   const bubbleMat = useRef<THREE.SpriteMaterial>(null);
-  const texOf = { bark: barkTex, ask: askTex, run: runTex, pee: peeTex };
+  const texOf = { bark: barkTex, ask: askTex, run: runTex, pee: peeTex, butt: buttTex, eat: eatTex };
   const texRef = useRef(texOf);
   texRef.current = texOf;
   const setBubble = (b: Bubble) => {
@@ -733,8 +746,23 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
       s.mode = "run";
       setBubble("run");
     };
+    // 🐕‍🦺 บอส: ร่างยักษ์ · หันก้นให้ตี · มัวกินไก่
+    const onBoss = (e: Event) => {
+      const cue = (e as CustomEvent<DogBossCue>).detail;
+      if (!cue) return;
+      const s = st.current;
+      s.boss = cue.active;
+      s.butt = cue.active && cue.butt;
+      s.eat = cue.active && cue.chicken;
+      if (s.butt) setBubble("butt");
+      else if (s.eat) setBubble("eat");
+    };
     window.addEventListener(DOG_RUN_EVENT, onRun);
-    return () => window.removeEventListener(DOG_RUN_EVENT, onRun);
+    window.addEventListener(DOG_BOSS_EVENT, onBoss);
+    return () => {
+      window.removeEventListener(DOG_RUN_EVENT, onRun);
+      window.removeEventListener(DOG_BOSS_EVENT, onBoss);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [camera, gl, center]);
 
@@ -750,7 +778,19 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     let stride = 0; // ความแรงการก้าวขา
     let turn = 8;
 
-    if (s.mode === "walk" || s.mode === "sniff" || s.mode === "bark") {
+    // ร่างยักษ์ตอนเป็นบอส (ขยาย/หดแบบนุ่มๆ)
+    s.scale += ((s.boss ? BOSS_SCALE : DOG_SCALE) - s.scale) * Math.min(1, d * 2.5);
+    r.scale.setScalar(s.scale);
+    const hold = s.boss && (s.butt || s.eat) && (s.mode === "walk" || s.mode === "sniff" || s.mode === "bark");
+
+    if (hold) {
+      // หยุดเดิน: หันก้นเข้ากล้อง (ให้ตี) หรือก้มกินไก่
+      curve.getPointAt(s.u, tmp.p);
+      curve.getTangentAt(s.u, tmp.tan);
+      r.position.set(tmp.p.x, 0, tmp.p.z);
+      yaw = s.butt ? Math.PI : Math.atan2(tmp.tan.x, tmp.tan.z);
+      turn = 6;
+    } else if (s.mode === "walk" || s.mode === "sniff" || s.mode === "bark") {
       // สลับโหมด: เดิน ↔ หยุดดมพื้น / หยุดเห่า
       if (t > s.until) {
         if (s.mode === "walk") {
@@ -806,7 +846,8 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
         const dr = s.drops[s.dropIdx];
         s.dropIdx = (s.dropIdx + 1) % PEE;
         dr.alive = true;
-        dr.p.set(r.position.x + c.aim.x * 0.6, 0.5, r.position.z + c.aim.z * 0.6);
+        const k = s.scale / DOG_SCALE; // ร่างยักษ์: จุดปล่อยฉี่ใหญ่ตาม
+        dr.p.set(r.position.x + c.aim.x * 0.6 * k, 0.5 * k, r.position.z + c.aim.z * 0.6 * k);
         dr.v.set(c.aim.x * 2.4 + (Math.random() - 0.5) * 0.25, 1.9 + Math.random() * 0.3, c.aim.z * 2.4 + (Math.random() - 0.5) * 0.25);
         if (s.puddleT < s.peeT0) {
           s.puddleT = t + 0.4;
@@ -871,7 +912,9 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     }
     if (head.current) {
       head.current.rotation.x =
-        s.mode === "sniff"
+        hold && s.eat
+          ? 0.7 + Math.abs(Math.sin(t * 10)) * 0.15
+          : s.mode === "sniff"
           ? 0.55 + Math.sin(t * 14) * 0.06
           : s.mode === "bark"
             ? -0.25 + Math.max(0, Math.sin(t * 9)) * -0.15
@@ -882,19 +925,30 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
                 : Math.sin(s.walk * 0.5) * 0.05;
       head.current.rotation.z = s.mode === "bark" ? Math.sin(t * 3) * 0.12 : 0;
     }
-    if (tail.current) tail.current.rotation.y = Math.sin(t * (moving ? 8 : 16)) * (moving ? 0.35 : 0.6) * (s.mode === "run" || s.mode === "pee" ? 1.4 : 1);
+    if (tail.current) tail.current.rotation.y = Math.sin(t * (moving ? 8 : hold && s.butt ? 22 : 16)) * (moving ? 0.35 : 0.6) * (s.mode === "run" || s.mode === "pee" || hold ? 1.4 : 1);
 
     // ฟองคำพูด
     const b = bark.current;
     if (b) {
-      const on = s.mode === "bark" || s.mode === "run" || (s.mode === "pee" && t - s.peeT0 < 1.0);
+      const on = hold || s.mode === "bark" || s.mode === "run" || (s.mode === "pee" && t - s.peeT0 < 1.0);
+      if (!hold && (s.bubble === "butt" || s.bubble === "eat") && s.mode === "bark") setBubble("bark");
       // เด้งตอนโผล่ แล้วลอยขึ้นลงเบาๆ (ไม่กระพริบขยายตลอด)
-      const k = on ? 1 : 0;
+      // ร่างยักษ์: ฟองคำพูดไม่ต้องใหญ่ตามตัวมาก (ไม่งั้นบังจอ)
+      const k = on ? Math.sqrt(DOG_SCALE / s.scale) : 0;
       const [bw, bh] = BUBBLE_SIZE[s.bubble];
       b.scale.lerp(tmp.p.set(bw * k, bh * k, 1), Math.min(1, d * 12));
       b.visible = b.scale.x > 0.02;
       b.position.y = 1.35 + b.scale.y / 2 + Math.sin(t * 3) * 0.04;
       if (bubbleMat.current) bubbleMat.current.rotation = on ? Math.sin(t * 2.4) * 0.04 : 0;
+    }
+
+    // บอกหน้าเว็บว่าหมาอยู่ตรงไหนบนจอ (ไว้เล็งของใส่บอส) ทุก 6 เฟรม
+    if (++s.frame % 6 === 0) {
+      const rect = gl.domElement.getBoundingClientRect();
+      tmp.b.set(r.position.x, 0.5 * s.scale, r.position.z).project(camera);
+      dogScreen.x = rect.left + ((tmp.b.x + 1) / 2) * rect.width;
+      dogScreen.y = rect.top + ((1 - tmp.b.y) / 2) * rect.height;
+      dogScreen.at = Date.now();
     }
 
     // 💦 เม็ดฉี่โค้งลงพื้น + แอ่งเหลืองบนหิมะ (ค่อยๆ จาง)

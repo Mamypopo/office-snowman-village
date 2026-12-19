@@ -386,3 +386,20 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .dog-run, .dog-pee { animation: none; }
 }
+
+/* 🐕‍🦺 บอสไอเนสร่างยักษ์ */
+.boss-bob {
+  display: inline-block;
+  animation: boss-bob 1.2s ease-in-out infinite;
+}
+@keyframes boss-bob {
+  0%, 100% { transform: translateY(0) rotate(-6deg); }
+  50% { transform: translateY(-3px) rotate(6deg); }
+}
+.boss-pulse {
+  animation: boss-pulse 0.6s ease-in-out infinite alternate;
+}
+@keyframes boss-pulse {
+  from { transform: scale(1); }
+  to { transform: scale(1.08); }
+}

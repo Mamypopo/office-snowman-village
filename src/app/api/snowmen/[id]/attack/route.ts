@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { attackerProblem, clean, consumeItem, handleError, isUuid, json, keys, pushTicker, redis, supabaseAdmin } from "@/lib/server";
+import { attackerCheck, clean, consumeItem, handleError, isUuid, json, keys, pushFx, pushTicker, redis, supabaseAdmin } from "@/lib/server";
 import { ATTACK_COOLDOWN_SEC, PIERCE_WEAPONS, WEAPON_DAMAGE } from "@/lib/constants";
 import type { WeaponType } from "@/lib/types";
 
@@ -16,19 +16,16 @@ type AttackResult = {
   burned?: number;
 };
 
+/** แถบข่าวลงแค่ตอนละลาย (การปาทั่วไปทุกคนเห็นเป็นแอนิเมชันบนลานแล้ว) */
 function tickerMessage(attacker: string, weapon: WeaponType, r: AttackResult) {
   const victim = `ตุ๊กตาของ ${r.owner_name}`;
-  if (r.result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (r.result === "MELTED") {
     if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${r.burned ? ` เผาโล่ ${r.burned} ชั้นวอดวาย` : ""} ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
-  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${r.burned ? ` เผาโล่ ${r.burned} ชั้นวอดวาย` : ""} เหลือ ${r.hp} HP!`;
-  if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${r.hp} HP!`;
-  if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${r.hp} HP!`;
-  return null; // ปาหิมะธรรมดาไม่ต้องขึ้นข่าวทุกครั้ง
+  return null;
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -46,7 +43,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
     if (!target) return json({ error: "ไม่พบตุ๊กตาตัวนี้" }, 404);
     if (target.owner_uuid === player_uuid) return json({ error: "อย่าปาใส่ตัวเองสิ!" }, 400);
     if (target.status === "MELTED") return json({ error: "ตัวนี้ละลายไปแล้ว ปล่อยเขาไปเถอะ" }, 400);
-    const gate = await attackerProblem(player_uuid);
+    const { problem: gate, snowmanId: mineId } = await attackerCheck(player_uuid);
     if (gate) return json(gate, 403);
 
     const r = redis();
@@ -80,6 +77,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
 
     const msg = tickerMessage(player_name, weapon, result);
     if (msg) await pushTicker(msg);
+    await pushFx({ by: player_name, from: mineId, to: id, w: weapon, r: result.result, d: WEAPON_DAMAGE[weapon] });
     return json({
       ...result,
       damage: WEAPON_DAMAGE[weapon],

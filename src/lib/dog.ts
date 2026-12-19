@@ -2,7 +2,7 @@ import "server-only";
 import { DOG, dogTicker, pickDogTarget, type DogState } from "./constants";
 import { pushTicker, redis, supabaseAdmin } from "./server";
 
-const STATE_KEY = "dog:state";
+export const STATE_KEY = "dog:state";
 
 type RpcResult = { result: "NOT_FOUND" | "ALREADY_MELTED" | "SHIELD_BROKEN" | "HIT" | "MELTED"; hp?: number; shields?: number };
 
@@ -10,9 +10,10 @@ type RpcResult = { result: "NOT_FOUND" | "ALREADY_MELTED" | "SHIELD_BROKEN" | "H
  * เดินเครื่องอีเวนต์หมาไอเนส: เรียกทุกครั้งที่มีคนดึงข้อมูลหมู่บ้าน (ไม่มีตัวตั้งเวลาฝั่งเซิร์ฟเวอร์)
  * ปกติใช้คำสั่ง Redis แค่ 1 ครั้ง (อ่านสถานะ) · ล็อกด้วย SET NX กันหลายเครื่องทำซ้ำกัน
  */
-export async function tickDog(): Promise<DogState | null> {
+export async function tickDog(pre?: DogState | null): Promise<DogState | null> {
   const r = redis();
-  const st = await r.get<DogState>(STATE_KEY);
+  // อ่านมาแล้วใน MGET ของหน้าหมู่บ้าน → ไม่ต้องอ่านซ้ำ
+  const st = pre === undefined ? await r.get<DogState>(STATE_KEY) : pre;
   const now = Date.now();
 
   // ถึงเวลาฉี่

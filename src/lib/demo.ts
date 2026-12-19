@@ -4,7 +4,8 @@
  * รีเฟรชหน้าเมื่อไหร่ ข้อมูลจะสุ่มใหม่ทั้งหมด
  */
 import { ATTACK_COOLDOWN_SEC, DOG, dogTicker, type DogState, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaBag, santaTicker, WEAPON_DAMAGE } from "./constants";
-import type { Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
+import type { BossEvent, FxEvent, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
+import { BOSS, BOSS_WEAPONS, bossBaseDamage, bossMaxHp, bossMultiplier, bossRewards, bossTicker, buttWindow, type BossState, type BossWeapon } from "./boss";
 
 const DEMO_KEY = "osv_demo";
 const demoLayers = new Map<string, string>();
@@ -297,6 +298,143 @@ function pushTicker(msg: string) {
   state.ticker.length = Math.min(state.ticker.length, 15);
 }
 
+const demoFx: FxEvent[] = [];
+function pushFx(ev: Omit<FxEvent, "id" | "at">) {
+  demoFx.unshift({ id: uid().slice(0, 8), at: Date.now(), ...ev });
+  demoFx.length = Math.min(demoFx.length, 20);
+}
+const snowmanOf = (uuid: string) => state.rows.find((r) => r.owner_uuid === uuid)?.id ?? null;
+
+/* ---------- 🐕‍🦺 บอสในโหมดตัวอย่าง: โผล่ 20 วิหลังเปิดหน้า อยู่ 8 นาที บอทช่วยตีด้วย ---------- */
+let demoBoss: BossState | null = null;
+let demoBossHp = 0;
+const demoBossDmg = new Map<string, { name: string; dmg: number }>();
+const demoBossRecent = new Map<string, number>();
+let demoChicken: { by: string; until: number } | null = null;
+const demoBossRewards = new Map<string, unknown>();
+const demoBossCd = new Map<string, number>();
+let demoChampion: { snowman_id: string | null; name: string } | null = null;
+let demoBossFirst = 0;
+
+function demoBossPee(n: number) {
+  const alive = state.rows.filter((r) => r.status === "ALIVE");
+  const names: string[] = [];
+  for (let i = 0; i < n && alive.length; i++) {
+    const t = alive.splice(Math.floor(Math.random() * alive.length), 1)[0];
+    let r: "SHIELD_BROKEN" | "HIT" | "MELTED";
+    if (t.shields > 0) {
+      t.shields -= 1;
+      t.has_shield = t.shields > 0;
+      r = "SHIELD_BROKEN";
+    } else {
+      t.hp = Math.max(0, t.hp - BOSS.peeDamage);
+      t.last_attacker_name = BOSS.name;
+      t.last_attacker_uuid = DOG.uuid;
+      if (t.hp === 0) {
+        t.status = "MELTED";
+        t.times_melted += 1;
+        r = "MELTED";
+      } else r = "HIT";
+    }
+    names.push(t.owner_name);
+    pushFx({ by: BOSS.name, from: "boss", to: t.id, w: "pee", r, d: BOSS.peeDamage });
+  }
+  return names;
+}
+
+function demoBossFinish(outcome: "won" | "fled", lastHit?: { uuid: string; name: string }) {
+  const st = demoBoss;
+  if (!st || st.phase !== "active") return;
+  if (outcome === "fled") {
+    const v = demoBossPee(BOSS.flee.victims);
+    demoBoss = { ...st, phase: "fled", ended_at: Date.now() };
+    pushTicker(bossTicker("fled", v.join(", ")));
+    return;
+  }
+  const players = [...demoBossDmg].map(([key, v]) => ({ key, name: v.name, dmg: v.dmg }));
+  const { rewards, champion } = bossRewards(players, lastHit?.uuid ?? null);
+  for (const [uuid, rw] of rewards) {
+    for (const it of rw.items) inv(uuid)[it] += 1;
+    demoBossRewards.set(`${st.id}:${uuid}`, rw);
+  }
+  const champ = champion ? { name: champion.name, snowman_id: snowmanOf(champion.key), dmg: champion.dmg } : null;
+  if (champ) demoChampion = { name: champ.name, snowman_id: champ.snowman_id };
+  demoBoss = { ...st, phase: "won", ended_at: Date.now(), champion: champ, last_hit: lastHit?.name ?? null };
+  pushTicker(bossTicker("won", lastHit?.name ?? "?", champ ? `${champ.name} (${champ.dmg.toLocaleString()} ดาเมจ)` : "-"));
+}
+
+function demoBossHit(uuid: string, name: string, weapon: Exclude<BossWeapon, "chicken">) {
+  const st = demoBoss!;
+  const now = Date.now();
+  demoBossRecent.set(uuid, now);
+  for (const [k, t] of demoBossRecent) if (t < now - BOSS.combo.windowMs) demoBossRecent.delete(k);
+  const people = demoBossRecent.size;
+  const { mult, tags } = bossMultiplier({ butt: buttWindow(st.started_at, now).active, chicken: !!demoChicken && demoChicken.until > now, combo: people });
+  const damage = Math.round(bossBaseDamage(weapon) * mult);
+  const prev = demoBossHp;
+  demoBossHp -= damage;
+  const me = demoBossDmg.get(uuid) ?? { name, dmg: 0 };
+  me.dmg += damage;
+  demoBossDmg.set(uuid, me);
+  pushFx({ by: name, from: snowmanOf(uuid), to: "boss", w: weapon, d: damage, mult });
+  if (demoBossHp > 0 && prev > st.max_hp / 2 && demoBossHp <= st.max_hp / 2 && !st.raged) {
+    demoBoss = { ...st, raged: true };
+    pushTicker(bossTicker("rage", demoBossPee(BOSS.rage.victims).join(", ")));
+  }
+  let killed = false;
+  if (demoBossHp <= 0 && prev > 0) {
+    killed = true;
+    demoBossFinish("won", { uuid, name });
+  }
+  return { damage, mult, tags, hp: Math.max(0, demoBossHp), max_hp: st.max_hp, my_total: me.dmg, killed };
+}
+
+function demoBossTick() {
+  const now = Date.now();
+  if (!demoBossFirst) demoBossFirst = now + 20_000;
+  if (demoBoss?.phase === "active" && now >= demoBoss.ends_at) demoBossFinish("fled");
+  if (!demoBoss && now >= demoBossFirst) {
+    const alive = state.rows.filter((r) => r.status === "ALIVE").length;
+    // โหมดตัวอย่าง: เลือดน้อยกว่าของจริง 5 เท่า ให้ลองตีจนจบได้
+    const max = Math.round(bossMaxHp(alive) / 5);
+    demoBoss = { id: `demo@${now}`, phase: "active", max_hp: max, started_at: now, ends_at: now + 8 * 60_000 };
+    demoBossHp = max;
+    demoBossDmg.clear();
+    demoBossRecent.clear();
+    demoChicken = null;
+    pushTicker(bossTicker("spawn", max.toLocaleString()));
+  }
+  // บอทช่วยตีบอส
+  if (demoBoss?.phase === "active" && Math.random() < 0.5) {
+    const bots = state.rows.filter((r) => r.status === "ALIVE");
+    const b = bots[Math.floor(Math.random() * bots.length)];
+    if (b) demoBossHit(b.owner_uuid, b.owner_name, Math.random() < 0.15 ? "hairdryer" : "snowball");
+  }
+}
+
+function demoBossEvent(): BossEvent | null {
+  const st = demoBoss;
+  if (!st) return null;
+  if (st.phase !== "active" && Date.now() - (st.ended_at ?? 0) > 10 * 60_000) return null;
+  const now = Date.now();
+  for (const [k, t] of demoBossRecent) if (t < now - BOSS.combo.windowMs) demoBossRecent.delete(k);
+  return {
+    id: st.id,
+    phase: st.phase,
+    hp: st.phase === "won" ? 0 : Math.max(0, demoBossHp),
+    max_hp: st.max_hp,
+    started_at: st.started_at,
+    ends_at: st.ends_at,
+    ended_at: st.ended_at,
+    chicken: demoChicken && demoChicken.until > now ? demoChicken : null,
+    combo: demoBossRecent.size >= BOSS.combo.people ? demoBossRecent.size : 0,
+    raged: !!st.raged,
+    top: [...demoBossDmg.values()].sort((a, b) => b.dmg - a.dmg).slice(0, 5).map((v) => ({ name: v.name, dmg: v.dmg })),
+    champion: st.champion ?? null,
+    last_hit: st.last_hit ?? null,
+  };
+}
+
 /** ขึ้นแท่น Top 3 เป็นแค่เกียรติยศ: ทุกตัว 100 HP เท่ากัน (ไม่มีโบนัสเลือด/ฮีล) */
 function refreshTop3() {
   for (const s of state.rows) {
@@ -387,6 +525,7 @@ function botTick() {
       const res = applyAttack(t, "snowball", a.owner_uuid, a.owner_name);
       const msg = tickerFor(a.owner_name, "snowball", res.result, t, res.hp);
       if (msg) pushTicker(msg);
+      pushFx({ by: a.owner_name, from: a.id, to: t.id, w: "snowball", r: res.result, d: WEAPON_DAMAGE.snowball });
     }
   } else {
     const m = state.rows.find((s) => s.status === "MELTED");
@@ -421,18 +560,15 @@ function applyAttack(s: Row, weapon: WeaponType, attackerUuid: string, attackerN
   return { result: "HIT" as const, hp: s.hp, shields: s.shields, burned };
 }
 
-function tickerFor(attacker: string, weapon: WeaponType, result: string, s: Row, hp: number, burned = 0) {
+/** แถบข่าวลงแค่ตอนละลาย (การปาทั่วไปทุกคนเห็นเป็นแอนิเมชันบนลานแล้ว) */
+function tickerFor(attacker: string, weapon: WeaponType, result: string, s: Row, _hp: number, burned = 0) {
   const victim = `ตุ๊กตาของ ${s.owner_name}`;
-  if (result === "SHIELD_BROKEN") return `🛡️ ${attacker} ปาใส่${victim} แต่โดนโล่น้ำแข็งกันไว้ โล่แตกกระจาย!`;
   if (result === "MELTED") {
     if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${burned ? ` เผาโล่ ${burned} ชั้นวอดวาย` : ""} ละลายคาที่!`;
     if (weapon === "hot_water") return `🚨 ${attacker} เอาถังน้ำร้อนสาด${victim} ละลายคาหน้าตึก!`;
     if (weapon === "hairdryer") return `🚨 ${attacker} เอาไดร์เป่า${victim} จนละลายเป็นแอ่งน้ำ!`;
     return `🚨 ${attacker} ปาหิมะถล่ม${victim} พังยับเยิน!`;
   }
-  if (weapon === "fire") return `🔥 ${attacker} เอาคบเพลิงลน${victim}${burned ? ` เผาโล่ ${burned} ชั้นวอดวาย` : ""} เหลือ ${hp} HP!`;
-  if (weapon === "hot_water") return `♨️ ${attacker} สาดน้ำร้อนใส่${victim} เหลือ ${hp} HP!`;
-  if (weapon === "hairdryer") return `💨 ${attacker} เป่าไดร์ใส่${victim} เหลือ ${hp} HP!`;
   return null;
 }
 
@@ -476,6 +612,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
   if (url.pathname === "/api/village") {
     botTick();
     demoDogTick();
+    demoBossTick();
     const player = url.searchParams.get("player") ?? "";
     const byOwner = new Map(state.rows.map((r) => [r.owner_uuid, r.id]));
     const snowmen: PublicSnowman[] = state.rows.map(({ owner_uuid, last_attacker_uuid, pin_code: _pin, ...rest }) => ({
@@ -490,6 +627,9 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       inventory: { ...inv(player) },
       dog: d && d.target_id ? { id: d.id, target_id: d.target_id, target_owner: d.target_owner, phase: d.phase, strike_at: d.strike_at, result: d.result, hp: d.hp, shields: d.shields } : null,
       server_now: Date.now(),
+      fx: structuredClone(demoFx),
+      boss: demoBossEvent(),
+      champion: demoChampion,
     };
     return res;
   }
@@ -597,6 +737,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
         const res = applyAttack(s, weapon, player, name);
         const msg = tickerFor(name, weapon, res.result, s, res.hp, "burned" in res ? res.burned : 0);
         if (msg) pushTicker(msg);
+        pushFx({ by: name, from: snowmanOf(player), to: s.id, w: weapon, r: res.result, d: WEAPON_DAMAGE[weapon] });
         return {
           ...res,
           max_hp: s.max_hp,
@@ -709,6 +850,7 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
       return { id: t.id, damage: t.damage, result: row.hp === 0 ? ("MELTED" as const) : ("HIT" as const), hp: row.hp, owner_name: row.owner_name, shields: row.shields };
     });
     const melted = hits.filter((h) => h.result === "MELTED").length;
+    pushFx({ by: name, from: mine.id, to: "", w: "rocket", x: Number(b.x), y: Number(b.y), hits: hits.map((h) => ({ id: h.id, r: h.result, d: h.damage })) });
     pushTicker(
       hits.length === 0
         ? `🚀 ${name} ยิงจรวดหิมะลงลาน… แต่ไม่โดนใครเลย 😅`
@@ -722,9 +864,43 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     if ((state.santaClaim.get(player) ?? 0) > Date.now()) fail("ซานต้าเพิ่งให้ของคุณไป รอรอบหน้านะ 🎅", 429);
     state.santaClaim.set(player, Date.now() + 10_000);
     const items: SantaItem[] = rollSantaBag();
+    if (demoBoss?.phase === "active" && Math.random() < BOSS.chicken.santaChance) items.push("chicken");
     for (const item of items) inv(player)[item] += 1;
     pushTicker(santaTicker(body.player_name || "ใครบางคน", items));
     return { item: items[0], items, inventory: { ...inv(player) } };
+  }
+
+  if (url.pathname === "/api/boss/attack") {
+    const player = body.player_uuid;
+    const name = body.player_name || "นักปาลึกลับ";
+    const weapon = body.weapon as BossWeapon;
+    if (!BOSS_WEAPONS.includes(weapon)) fail("ข้อมูลไม่ถูกต้อง", 400);
+    const now = Date.now();
+    if (!demoBoss || demoBoss.phase !== "active" || now >= demoBoss.ends_at) fail("ตอนนี้ไม่มีบอสให้ตีแล้ว", 409);
+    const mine = gateAttacker(player);
+    const bag = inv(player);
+    if (weapon === "chicken") {
+      if (demoChicken && demoChicken.until > now) fail("ไอเนสยังกินไก่ชิ้นเดิมไม่หมดเลย เก็บไว้ใช้รอบหน้านะ", 409);
+      if (!bag.chicken) fail("คุณไม่มีไก่ทอด ไปจับซานต้าตอนบอสโผล่ก่อน!", 400);
+      bag.chicken -= 1;
+      demoChicken = { by: name, until: now + BOSS.chicken.durMs };
+      pushFx({ by: name, from: mine.id, to: "boss", w: "chicken" });
+      pushTicker(bossTicker("chicken", name));
+      return { chicken: demoChicken };
+    }
+    if (weapon === "snowball") {
+      const left = Math.ceil(((demoBossCd.get(player) ?? 0) - now) / 1000);
+      if (left > 0) fail("กำลังปั้นลูกใหม่...", 429, { cooldown: left });
+      demoBossCd.set(player, now + BOSS.snowballCooldownSec * 1000);
+    } else {
+      if (!bag[weapon]) fail("คุณไม่มีอาวุธชิ้นนี้ ไปจับซานต้าก่อน!", 400);
+      bag[weapon] -= 1;
+    }
+    return { ...demoBossHit(player, name, weapon), cooldown: weapon === "snowball" ? BOSS.snowballCooldownSec : 0 };
+  }
+
+  if (url.pathname === "/api/boss/reward") {
+    return { reward: demoBossRewards.get(`${url.searchParams.get("id")}:${url.searchParams.get("player")}`) ?? null };
   }
 
   return fail(`โหมดตัวอย่างไม่รองรับ ${path}`, 404);

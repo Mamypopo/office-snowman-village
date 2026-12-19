@@ -37,9 +37,10 @@ export const ITEM_INFO: Record<SantaItem, { label: string; emoji: string; desc: 
   mitten: { label: "ถุงมือปั้นหิมะ", emoji: "🧤", desc: "เติม +40 HP ให้ตุ๊กตาตัวเอง หรือช่วยเพื่อนก็ได้" },
   fire: { label: "คบเพลิง", emoji: "🔥", desc: "เผาโล่ทิ้งทุกชั้น แล้วลด 40 HP" },
   rocket: { label: "จรวดหิมะถล่มลาน", emoji: "🚀", desc: "ยิงใส่จุดไหนก็ได้บนลาน โดนทุกตัวในวง -35 ถึง -70 HP" },
+  chicken: { label: "ไก่ทอด", emoji: "🍗", desc: "ล่อไอเนสร่างยักษ์ให้มัวกิน 30 วิ ทุกคนตีแรง ×2 (ใช้ได้ตอนบอสโผล่)" },
 };
 
-export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0, rocket: 0, fire: 0 };
+export const EMPTY_INVENTORY = { hairdryer: 0, hot_water: 0, extra_shield: 0, mitten: 0, rocket: 0, fire: 0, chicken: 0 };
 
 /** สุ่มของจากซานต้าตามน้ำหนักใน SANTA_DROPS */
 export function rollSantaItem(rand: () => number = Math.random): SantaItem {
@@ -288,6 +289,16 @@ export interface DogRunCue {
   /** อีกกี่ ms ถึงเวลาฉี่ */
   strikeInMs: number;
 }
+
+/** สั่งฉาก 3D: หมาดำร่างยักษ์ (บอส) / หันก้น / กินไก่ (window CustomEvent<DogBossCue>) */
+export const DOG_BOSS_EVENT = "ines:boss";
+export interface DogBossCue {
+  active: boolean;
+  butt: boolean;
+  chicken: boolean;
+}
+/** ตำแหน่งหมาดำบนจอ (clientX/Y กลางลำตัว) ที่ฉาก 3D เขียนไว้ให้หน้าเว็บเล็งของใส่บอส */
+export const dogScreen: { x: number; y: number; at: number } = { x: 0, y: 0, at: 0 };
 
 /** สถานะหมาที่เก็บไว้ (Redis / โหมดตัวอย่าง) */
 export interface DogState {

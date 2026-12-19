@@ -20,9 +20,11 @@ interface Props {
   hit?: HitFx;
   dome?: boolean;
   showLabel?: boolean;
+  /** ผู้ปราบไอเนส (แรงสุดของบอสวันนี้) */
+  champion?: boolean;
 }
 
-export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dome, showLabel = true }: Props) {
+export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dome, showLabel = true, champion }: Props) {
   const height = width * 1.2;
   const state = damageState(s);
   const hpPct = Math.max(0, Math.min(100, (s.hp / s.max_hp) * 100));
@@ -73,6 +75,12 @@ export default function SnowmanSprite({ s, width, onClick, highlighted, hit, dom
         <span className="absolute -right-1 top-1/3 flex items-center text-lg drop-shadow" title={`โล่น้ำแข็ง ${s.shields} ชั้น`}>
           🛡️
           {s.shields > 1 && <span className="rounded-full bg-sky-600 px-1 text-[10px] font-bold leading-4 text-white">×{s.shields}</span>}
+        </span>
+      )}
+
+      {champion && (
+        <span className="absolute -left-1 top-1/4 text-xl drop-shadow" title="ผู้ปราบไอเนส (แรงสุดของบอสวันนี้)">
+          🏅
         </span>
       )}
 

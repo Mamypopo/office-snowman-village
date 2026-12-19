@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { attackerProblem, clean, consumeItem, handleError, isUuid, json, pushTicker, supabaseAdmin } from "@/lib/server";
+import { attackerProblem, clean, consumeItem, handleError, isUuid, json, pushFx, pushTicker, supabaseAdmin } from "@/lib/server";
 import { rocketTargets, type LayoutItem } from "@/lib/constants";
 
 type RpcResult = { result: "NOT_FOUND" | "ALREADY_MELTED" | "SHIELD_BROKEN" | "HIT" | "MELTED"; hp?: number; owner_name?: string; shields?: number };
@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     const hits = results.filter((r): r is NonNullable<typeof r> => !!r);
 
     const melted = hits.filter((h) => h.result === "MELTED").length;
+    await pushFx({ by: player_name, from: mine?.id ?? null, to: "", w: "rocket", x, y, hits: hits.map((h) => ({ id: h.id, r: h.result, d: h.damage })) });
     await pushTicker(
       hits.length === 0
         ? `🚀 ${player_name} ยิงจรวดหิมะลงลาน… แต่ไม่โดนใครเลย 😅`
