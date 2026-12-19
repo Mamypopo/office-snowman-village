@@ -1,5 +1,5 @@
 import "server-only";
-import { BOSS, bossMaxHp, bossRewards, bossSlotAt, bossTicker, type BossState } from "./boss";
+import { BOSS, bossMaxHp, bossPool, bossRewards, bossSlotAt, bossTicker, type BossState } from "./boss";
 import { DOG } from "./constants";
 import { keys, pushFx, pushTicker, redis, supabaseAdmin, todayTH } from "./server";
 import type { BossEvent } from "./types";
@@ -88,7 +88,7 @@ export async function finishBoss(st: BossState, outcome: "won" | "fled", lastHit
     const { uuid, name } = splitMember(p.member);
     return { key: uuid, name, dmg: Math.round(p.score) };
   });
-  const { rewards, champion } = bossRewards(players, lastHit?.uuid ?? null);
+  const { rewards, champion } = bossRewards(players, lastHit?.uuid ?? null, st.pool ?? bossPool(Math.round(st.max_hp / BOSS.hpPerSnowman)), st.max_hp);
   const p = r.pipeline();
   const store: Record<string, string> = {};
   for (const [uuid, rw] of rewards) {
@@ -131,7 +131,7 @@ export async function tickBoss(st: BossState | null): Promise<BossState | null> 
   const { data } = await supabaseAdmin().from("snowmen").select("status");
   const alive = (data ?? []).filter((s) => s.status === "ALIVE").length;
   const max = bossMaxHp(alive);
-  const next: BossState = { id: slot.id, phase: "active", max_hp: max, started_at: now, ends_at: slot.end };
+  const next: BossState = { id: slot.id, phase: "active", max_hp: max, pool: bossPool(alive), started_at: now, ends_at: slot.end };
   await r.del(BK.dmg, BK.top, BK.recent, BK.combo, BK.chicken);
   await r.set(BK.hp, max);
   await r.set(BK.state, next);

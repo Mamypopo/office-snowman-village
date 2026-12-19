@@ -5,7 +5,7 @@
  */
 import { ATTACK_COOLDOWN_SEC, DOG, dogTicker, type DogState, EMPTY_INVENTORY, ITEM_INFO, MAX_SHIELDS, MITTEN_HEAL, MOVE_COOLDOWN_SEC, pickPosition, PIERCE_WEAPONS, placeProblem, REVIVE_MIN_MS, rocketTargets, rollSantaBag, santaTicker, WEAPON_DAMAGE } from "./constants";
 import type { BossEvent, FxEvent, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "./types";
-import { BOSS, BOSS_WEAPONS, bossBaseDamage, bossMaxHp, bossMultiplier, bossRewards, bossTicker, buttWindow, type BossState, type BossWeapon } from "./boss";
+import { BOSS, BOSS_WEAPONS, bossBaseDamage, bossMaxHp, bossMultiplier, bossPool, bossRewards, bossTicker, buttWindow, type BossState, type BossWeapon } from "./boss";
 
 const DEMO_KEY = "osv_demo";
 const demoLayers = new Map<string, string>();
@@ -352,7 +352,7 @@ function demoBossFinish(outcome: "won" | "fled", lastHit?: { uuid: string; name:
     return;
   }
   const players = [...demoBossDmg].map(([key, v]) => ({ key, name: v.name, dmg: v.dmg }));
-  const { rewards, champion } = bossRewards(players, lastHit?.uuid ?? null);
+  const { rewards, champion } = bossRewards(players, lastHit?.uuid ?? null, st.pool ?? 5, st.max_hp);
   for (const [uuid, rw] of rewards) {
     for (const it of rw.items) inv(uuid)[it] += 1;
     demoBossRewards.set(`${st.id}:${uuid}`, rw);
@@ -397,7 +397,7 @@ function demoBossTick() {
     const alive = state.rows.filter((r) => r.status === "ALIVE").length;
     // โหมดตัวอย่าง: เลือดน้อยกว่าของจริง 5 เท่า ให้ลองตีจนจบได้
     const max = Math.round(bossMaxHp(alive) / 5);
-    demoBoss = { id: `demo@${now}`, phase: "active", max_hp: max, started_at: now, ends_at: now + 8 * 60_000 };
+    demoBoss = { id: `demo@${now}`, phase: "active", max_hp: max, pool: bossPool(alive), started_at: now, ends_at: now + 8 * 60_000 };
     demoBossHp = max;
     demoBossDmg.clear();
     demoBossRecent.clear();

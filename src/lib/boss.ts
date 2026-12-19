@@ -7,9 +7,9 @@
  *  - 🍗 ล่อไก่: ใช้ไก่ทอด บอสมัวกิน 30 วิ ทุกคนตี ×2
  *  - 👊 รุมยำ: ใน 15 วิมีคนตี 3 คนขึ้นไป ×1.5
  *  - 😡 คลั่ง: เลือดลงถึงครึ่ง ฉี่ใส่ตุ๊กตาสุ่ม 3 ตัวทันที
- *  - 🎁 รางวัลตามดาเมจ + แรงสุดได้ถุงยักษ์เพิ่มและฉายาผู้ปราบไอเนส + ตีตัวสุดท้ายได้ถุงเพิ่ม 1 ถุง
+ *  - 🎁 กองรางวัลรวม 1 ชิ้นต่อตุ๊กตา แบ่งตามสัดส่วนดาเมจ (ต้องตี ≥2% ของเลือด) + ผู้ปราบ +2 + ตีตัวสุดท้าย +1
  */
-import { ROCKET, rollSantaBag, rollSantaItem, WEAPON_DAMAGE } from "./constants";
+import { ROCKET, rollSantaItem, WEAPON_DAMAGE } from "./constants";
 import type { SantaItem, WeaponType } from "./types";
 
 export const BOSS = {
@@ -29,8 +29,10 @@ export const BOSS = {
   rage: { victims: 3 },
   flee: { victims: 5 },
   peeDamage: 100,
-  /** ดาเมจขั้นต่ำถึงจะได้รางวัล */
-  rewardMin: 20,
+  /** ต้องตีอย่างน้อยกี่ส่วนของเลือดบอสถึงจะได้ส่วนแบ่งจากกองรางวัล */
+  rewardMinShare: 0.02,
+  championBonus: 2,
+  lastHitBonus: 1,
 };
 
 export type BossWeapon = WeaponType | "rocket" | "chicken";
@@ -53,6 +55,8 @@ export interface BossState {
   ends_at: number;
   ended_at?: number;
   raged?: boolean;
+  /** กองรางวัลรวม (ชิ้น) */
+  pool?: number;
   champion?: { name: string; snowman_id: string | null; dmg: number } | null;
   last_hit?: string | null;
 }
@@ -100,32 +104,47 @@ export function bossMultiplier(opts: { butt: boolean; chicken: boolean; combo: n
 }
 
 /**
- * แจกของตามดาเมจ: 20+ = 1 ถุง · 100+ = 2 ถุง · 250+ = ถุงยักษ์ (3 ชิ้น)
- * แรงสุดได้ถุงยักษ์เพิ่ม · ตีตัวสุดท้ายได้เพิ่ม 1 ถุง
- * players: key = ตัวระบุผู้เล่น (uuid) · คืนรายการของของแต่ละคน
+ * 🎁 กองรางวัลรวม: ของทั้งรอบ = pool ชิ้น (1 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด) แบ่งตามสัดส่วนดาเมจ
+ *  - ต้องตีอย่างน้อย 2% ของเลือดบอสถึงจะได้ส่วนแบ่ง (ได้อย่างน้อย 1 ชิ้น) · ปัดเศษแบบ largest remainder
+ *  - ผู้ปราบ (แรงสุด) +2 ชิ้น · ตีตัวสุดท้าย +1 ชิ้น
+ * ของทั้งเซิร์ฟเวอร์จึงมีเพดาน คนมาตีเยอะแค่ไหนก็ไม่เฟ้อ · players: key = ตัวระบุผู้เล่น (uuid)
  */
 export function bossRewards(
   players: { key: string; name: string; dmg: number }[],
   lastHitKey: string | null,
+  pool: number,
+  maxHp: number,
   rand: () => number = Math.random,
 ) {
   const sorted = [...players].sort((a, b) => b.dmg - a.dmg);
-  const top = sorted[0]?.dmg >= BOSS.rewardMin ? sorted[0] : null;
-  const giant = () => Array.from({ length: 3 }, () => rollSantaItem(rand));
+  const minDmg = maxHp * BOSS.rewardMinShare;
+  const eligible = sorted.filter((p) => p.dmg >= minDmg);
+  const sum = eligible.reduce((a, p) => a + p.dmg, 0);
+  const share = new Map<string, number>();
+  if (sum > 0) {
+    const raw = eligible.map((p) => ({ key: p.key, x: (pool * p.dmg) / sum }));
+    raw.forEach((q) => share.set(q.key, Math.max(1, Math.floor(q.x))));
+    let left = pool - [...share.values()].reduce((a, b) => a + b, 0);
+    // คนที่ได้ขั้นต่ำ 1 ชิ้นไปแล้ว (ส่วนแบ่งจริงไม่ถึง 1) ไม่ต้องได้เศษซ้ำ
+    for (const q of raw.filter((q) => q.x >= 1).sort((a, b) => (b.x % 1) - (a.x % 1))) {
+      if (left <= 0) break;
+      share.set(q.key, share.get(q.key)! + 1);
+      left--;
+    }
+  }
+  const top = eligible[0] ?? null;
   const out = new Map<string, { items: SantaItem[]; dmg: number; rank: number; champion: boolean; lastHit: boolean }>();
   sorted.forEach((p, i) => {
-    const items: SantaItem[] = [];
-    if (p.dmg >= 250) items.push(...giant());
-    else if (p.dmg >= 100) items.push(...rollSantaBag(rand), ...rollSantaBag(rand));
-    else if (p.dmg >= BOSS.rewardMin) items.push(...rollSantaBag(rand));
     const champion = top?.key === p.key;
-    if (champion) items.push(...giant());
     const lastHit = p.key === lastHitKey;
-    if (lastHit) items.push(...rollSantaBag(rand));
-    out.set(p.key, { items, dmg: p.dmg, rank: i + 1, champion, lastHit });
+    const n = (share.get(p.key) ?? 0) + (champion ? BOSS.championBonus : 0) + (lastHit ? BOSS.lastHitBonus : 0);
+    out.set(p.key, { items: Array.from({ length: n }, () => rollSantaItem(rand)), dmg: p.dmg, rank: i + 1, champion, lastHit });
   });
   return { rewards: out, champion: top };
 }
+
+/** ขนาดกองรางวัล: 1 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด (ขั้นต่ำ 5) */
+export const bossPool = (alive: number) => Math.max(5, alive);
 
 export function bossTicker(kind: "spawn" | "rage" | "won" | "fled" | "chicken", a?: string, b?: string) {
   switch (kind) {

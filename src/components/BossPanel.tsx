@@ -62,7 +62,7 @@ export default function BossPanel({
           </p>
           <p className="truncate text-[11px] text-slate-600">
             {active
-              ? `ช่วยกันตี! หนีไปใน ${mmss(boss.ends_at - now)} · ยิ่งตีแรงยิ่งได้ของเยอะ`
+              ? `ช่วยกันตี! หนีไปใน ${mmss(boss.ends_at - now)} · ของรางวัลแบ่งตามดาเมจ (ต้องตี ≥${(boss.max_hp * BOSS.rewardMinShare).toLocaleString()})`
               : boss.phase === "won"
                 ? `ตีตัวสุดท้าย: ${boss.last_hit ?? "-"}${boss.champion ? ` · ผู้ปราบไอเนส 🏅 ${boss.champion.name}` : ""}`
                 : "ฉี่ใส่ตุ๊กตาไป 5 ตัว รอบหน้าช่วยกันใหม่นะ"}

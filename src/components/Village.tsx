@@ -903,7 +903,7 @@ export default function Village() {
         const rw = r.reward;
         if (!rw) return;
         if (!rw.items.length) {
-          showToast(`🐕‍🦺 ปราบไอเนสสำเร็จ! คุณตีไป ${rw.dmg} ยังไม่ถึง ${BOSS.rewardMin} เลยไม่ได้ของ รอบหน้าตีอีกนะ`, "warn");
+          showToast(`🐕‍🦺 ปราบไอเนสสำเร็จ! คุณตีไป ${rw.dmg.toLocaleString()} ยังไม่ถึง ${BOSS.rewardMinShare * 100}% ของเลือดบอส เลยไม่ได้ส่วนแบ่ง รอบหน้าตีอีกนะ`, "warn");
           return;
         }
         const list = rw.items.map((i) => ITEM_INFO[i].emoji).join("");
