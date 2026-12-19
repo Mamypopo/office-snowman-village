@@ -167,20 +167,27 @@ export default function Village() {
 
   // ---------- ดึงข้อมูลหมู่บ้าน (Polling ทุก 5 วินาที) ----------
   const lastSig = useRef("");
-  const refresh = useCallback(async () => {
+  const lastInvSig = useRef("");
+  const invAt = useRef(0);
+  /** poll = รอบอัตโนมัติ: กระเป๋าดึงแค่ทุก 30 วิ (ประหยัดโควต้า Redis) · เรียกเองหลังกดทำอะไร = ดึงกระเป๋าด้วยเสมอ */
+  const refresh = useCallback(async (poll = false) => {
     const me = identityRef.current?.uuid ?? "";
+    const withInv = poll !== true || Date.now() - invAt.current > 30_000;
     try {
-      const res = await api<VillageResponse>(`/api/village?player=${encodeURIComponent(me)}`);
+      const res = await api<VillageResponse>(`/api/village?player=${encodeURIComponent(me)}${withInv ? "" : "&inv=0"}`);
       if (typeof res.server_now === "number") clockOffset.current = res.server_now - Date.now();
       // ข้อมูลเหมือนรอบก่อน → ไม่ต้อง setState (กันทั้งหมู่บ้านเรนเดอร์ใหม่ทุกรอบ poll)
-      // (ไม่นับ server_now ที่เปลี่ยนทุกครั้ง)
-      const sig = JSON.stringify({ ...res, server_now: 0 });
-      if (sig !== lastSig.current) {
+      // (ไม่นับ server_now ที่เปลี่ยนทุกครั้ง · กระเป๋าเทียบแยก เฉพาะรอบที่ดึงมา)
+      const sig = JSON.stringify({ ...res, server_now: 0, inventory: 0 });
+      const invSig = withInv ? JSON.stringify(res.inventory) : lastInvSig.current;
+      if (withInv) invAt.current = Date.now();
+      if (sig !== lastSig.current || invSig !== lastInvSig.current) {
         lastSig.current = sig;
-        setData(res);
+        lastInvSig.current = invSig;
+        setData((d) => (withInv || !d ? res : { ...res, inventory: d.inventory }));
       }
       setLoadError(null);
-      localStorage.setItem(INV_KEY, JSON.stringify(res.inventory));
+      if (withInv) localStorage.setItem(INV_KEY, JSON.stringify(res.inventory));
       const count = res.snowmen.length;
       if (prevCount.current !== null && count > prevCount.current) setSantaTrigger((t) => t + 1);
       prevCount.current = count;
@@ -193,7 +200,7 @@ export default function Village() {
     if (!identity) return;
     void refresh();
     const id = setInterval(() => {
-      if (!document.hidden) void refresh();
+      if (!document.hidden) void refresh(true);
     }, POLL_INTERVAL_MS);
     // กลับมาที่แท็บ → ดึงใหม่ทันที ไม่ต้องรอรอบ poll
     const onVisible = () => {

@@ -13,24 +13,43 @@ type Row = Omit<PublicSnowman, "is_mine" | "revenge_target_id"> & {
   last_attacker_uuid: string | null;
 };
 
+/**
+ * ข้อมูลส่วนกลาง (หมา/บอส/แถบข่าว) เหมือนกันทุกคน → จำไว้ในเครื่องเซิร์ฟเวอร์ 3 วินาที
+ * หลายคนที่ poll ใกล้ๆ กันใช้ผลอ่านครั้งเดียวกัน ประหยัดโควต้าคำสั่ง Redis
+ */
+const SHARED_TTL_MS = 3000;
+let shared: { at: number; world: unknown[] | null; ticker: unknown[] } | null = null;
+
+async function readShared() {
+  if (shared && Date.now() - shared.at < SHARED_TTL_MS) return shared;
+  const r = redis();
+  const [world, ticker] = await Promise.all([
+    // สถานะหมา + บอส อ่านรวดเดียวใน MGET (คำสั่ง Redis เดียว)
+    r.mget<unknown[]>(DOG_KEY, ...BOSS_READ_KEYS).catch(() => null),
+    r.lrange<unknown>(TICKER_KEY, 0, TICKER_LEN - 1),
+  ]);
+  shared = { at: Date.now(), world, ticker: ticker ?? [] };
+  return shared;
+}
+
 export async function GET(req: NextRequest) {
   try {
     const player = req.nextUrl.searchParams.get("player");
-    // สถานะหมา + บอส อ่านรวดเดียวใน MGET (คำสั่ง Redis เดียว)
-    const world = await redis()
-      .mget<unknown[]>(DOG_KEY, ...BOSS_READ_KEYS)
-      .catch(() => null);
+    // inv=0: เครื่องลูกขอไม่เอากระเป๋า (poll ปกติดึงกระเป๋าแค่ทุก 30 วิ)
+    const withInv = req.nextUrl.searchParams.get("inv") !== "0";
+    const { world, ticker: rawTicker } = await readShared();
     const [dogPre, bossPre, bossHp, bossTop, bossChicken, bossCombo, champ] = world ?? [];
     // หมาไอเนส/บอสต้องเดินก่อน ผลจะได้อยู่ในข้อมูลรอบนี้เลย (พังก็ไม่ให้หน้าหลักพัง)
     const dog = await tickDog(world ? ((dogPre as DogState) ?? null) : undefined).catch(() => null);
     const boss = world ? await tickBoss((bossPre as BossState) ?? null).catch(() => (bossPre as BossState) ?? null) : null;
-    const [{ data, error }, rawTicker, inventory] = await Promise.all([
+    // หมา/บอสเพิ่งเปลี่ยนสถานะในรอบนี้ → ทิ้งของที่จำไว้ ให้รอบหน้าอ่านใหม่
+    if (dog !== (dogPre ?? null) || boss !== (bossPre ?? null)) shared = null;
+    const [{ data, error }, inventory] = await Promise.all([
       supabaseAdmin().from("snowmen").select(SNOWMAN_COLUMNS).order("created_at", { ascending: true }),
-      redis().lrange<unknown>(TICKER_KEY, 0, TICKER_LEN - 1),
-      isUuid(player) ? getInventory(player) : Promise.resolve({ ...EMPTY_INVENTORY }),
+      withInv && isUuid(player) ? getInventory(player) : Promise.resolve({ ...EMPTY_INVENTORY }),
     ]);
     if (error) throw error;
-    const { ticker, fx } = splitTicker(rawTicker ?? []);
+    const { ticker, fx } = splitTicker(rawTicker);
 
     const rows = (data ?? []) as unknown as Row[];
     const byOwner = new Map(rows.map((r) => [r.owner_uuid, r.id]));
