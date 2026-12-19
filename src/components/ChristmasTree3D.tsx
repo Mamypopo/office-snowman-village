@@ -344,6 +344,11 @@ function Tree({ count, night }: { count: number; night: boolean }) {
   );
 }
 
+/** พื้นที่วาดเดิม (px ของกล่อง) และส่วนที่ขยายเพิ่มด้านบน กันยอดดาว/แสงดาวโดนขอบ canvas ตัด */
+const BASE_TOP = 90;
+const BASE_H = 380 + BASE_TOP + 30;
+const EXTRA_TOP = 80;
+
 export default function ChristmasTree3D({
   count,
   night,
@@ -357,7 +362,7 @@ export default function ChristmasTree3D({
 }) {
   return (
     // ขยายพื้นที่วาดออกนอกกล่อง 300×380 เล็กน้อย กันรถไฟ/แสงดาวโดนตัด
-    <div className="pointer-events-none absolute" style={{ left: -80, right: -80, top: -90, bottom: -30 }}>
+    <div className="pointer-events-none absolute" style={{ left: -80, right: -80, top: -(BASE_TOP + EXTRA_TOP), bottom: -30 }}>
       <Canvas
         frameloop={paused ? "never" : "always"}
         shadows="percentage"
@@ -369,6 +374,10 @@ export default function ChristmasTree3D({
         camera={{ fov: 30, near: 0.5, far: 60, position: [0, 4.6, 16] }}
         onCreated={({ camera, gl }) => {
           camera.lookAt(0, 3.35, 0);
+          // canvas สูงขึ้น EXTRA_TOP แต่ภาพเดิมต้องอยู่ที่เดิม ขนาดเท่าเดิม: มองเป็นหน้าต่างที่ใหญ่กว่ากรอบเดิม
+          // (ขยายขึ้นด้านบน + กว้างตามสัดส่วนให้พิกเซลต่อหน่วยเท่าเดิม)
+          const k = (BASE_H + EXTRA_TOP) / BASE_H;
+          if (camera instanceof THREE.PerspectiveCamera) camera.setViewOffset(1, 1, -(k - 1) / 2, -(k - 1), k, k);
           gl.toneMapping = THREE.NeutralToneMapping;
         }}
         style={{ pointerEvents: "none" }}
