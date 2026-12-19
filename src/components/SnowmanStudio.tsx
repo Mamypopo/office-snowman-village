@@ -639,6 +639,8 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
   const [snowmanName, setSnowmanName] = useState(editing?.snowman_name ?? "");
   const [wish, setWish] = useState(editing?.wish_message ?? "");
   const [pin, setPin] = useState("");
+  /** โหมดแก้ไข: PIN ใหม่ (เว้นว่าง = ใช้ PIN เดิม) */
+  const [newPin, setNewPin] = useState("");
   const [name, setName] = useState(identity.name);
   const [dept, setDept] = useState(identity.dept);
   const [saving, setSaving] = useState(false);
@@ -1128,6 +1130,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
     if (!snowmanName.trim()) return setError("ตั้งชื่อให้ตุ๊กตาหิมะก่อนนะ");
     if (!wish.trim()) return setError("เขียนคำอธิษฐานสักนิดนะ");
     if (dirty.current && isCanvasEmpty()) return setError("ลบจนไม่เหลืออะไรเลย ลองปั้นใหม่หรือกดย้อนกลับนะ");
+    if (newPin && !/^\d{4}$/.test(newPin)) return setError("PIN ใหม่ต้องเป็นตัวเลข 4 หลัก (หรือเว้นว่างไว้ถ้าไม่เปลี่ยน)");
     setSaving(true);
     try {
       const fd = new FormData();
@@ -1135,6 +1138,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
       fd.append("pin_code", pin);
       fd.append("snowman_name", snowmanName.trim());
       fd.append("wish_message", wish.trim());
+      if (newPin) fd.append("new_pin", newPin);
       if (dirty.current) {
         const blob = await exportBlob();
         fd.append("image", blob, blob.type === "image/webp" ? "snowman.webp" : "snowman.png");
@@ -1142,6 +1146,7 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
         if (layers) fd.append("layers", layers, "layers.json");
       }
       await api(`/api/snowmen/${editing.id}`, { method: "PATCH", body: fd });
+      if (newPin) savePin(newPin);
       onCreated();
     } catch (e) {
       setError(
@@ -1600,6 +1605,19 @@ export default function SnowmanStudio({ identity, onClose, onCreated, onIdentity
                 onChange={(e) => setPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
               />
             </label>
+            )}
+            {editing && (
+              <label className="text-xs text-slate-600">
+                🔑 เปลี่ยน PIN ใหม่ (เว้นว่างไว้ = ใช้ PIN เดิม)
+                <input
+                  className="field mt-1 tracking-[0.5em]"
+                  inputMode="numeric"
+                  maxLength={4}
+                  placeholder="••••"
+                  value={newPin}
+                  onChange={(e) => setNewPin(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                />
+              </label>
             )}
             {error && <p className="rounded-xl bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
             <button

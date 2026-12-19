@@ -546,6 +546,8 @@ async function route(path: string, init: (RequestInit & { json?: unknown }) | un
     if (s.owner_uuid !== get("player_uuid") && get("pin_code") !== s.pin_code)
       fail("แก้ไขได้เฉพาะเจ้าของ (หรือใส่ PIN ให้ถูกต้อง · โหมดตัวอย่างใช้ 1234)", 403);
     if (!get("snowman_name") || !get("wish_message")) fail("กรอกชื่อตุ๊กตาและคำอธิษฐานให้ครบนะ", 400);
+    if (get("new_pin") && !/^\d{4}$/.test(get("new_pin"))) fail("PIN ใหม่ต้องเป็นตัวเลข 4 หลัก", 400);
+    if (get("new_pin")) s.pin_code = get("new_pin");
     s.snowman_name = get("snowman_name");
     s.wish_message = get("wish_message");
     const image = fd.get("image");

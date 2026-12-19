@@ -8,7 +8,7 @@ const MAX_IMAGE_BYTES = 1024 * 1024; // รูป 600x720 (2 เท่า) + ร
 const EDIT_COOLDOWN_SEC = 20;
 
 /**
- * แก้ไขตุ๊กตาของตัวเอง: ชื่อตุ๊กตา / คำอธิษฐาน / รูป (ไม่บังคับส่งรูป)
+ * แก้ไขตุ๊กตาของตัวเอง: ชื่อตุ๊กตา / คำอธิษฐาน / รูป (ไม่บังคับส่งรูป) / เปลี่ยน PIN (new_pin ไม่บังคับ)
  * ยืนยันตัวด้วย owner_uuid หรือ PIN — HP, ไลก์, ตำแหน่ง และโล่ ไม่เปลี่ยน
  * (โล่ได้เฉพาะตอนปั้นครั้งแรก กันการแก้รูปแปะหมวกกันน็อกเพื่อเอาโล่ฟรีซ้ำๆ)
  */
@@ -21,6 +21,8 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
     const pin_code = clean(form.get("pin_code"), 4);
     const snowman_name = clean(form.get("snowman_name"), 40);
     const wish_message = clean(form.get("wish_message"), 280);
+    const new_pin = clean(form.get("new_pin"), 8);
+    if (new_pin && !/^\d{4}$/.test(new_pin)) return json({ error: "PIN ใหม่ต้องเป็นตัวเลข 4 หลัก" }, 400);
     const image = form.get("image");
     const layersFile = form.get("layers");
     if (!snowman_name || !wish_message) return json({ error: "กรอกชื่อตุ๊กตาและคำอธิษฐานให้ครบนะ" }, 400);
@@ -50,6 +52,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ id
       return json({ error: "เพิ่งแก้ไขไปเมื่อกี้ รอสักครู่แล้วลองใหม่นะ" }, 429);
 
     const patch: Record<string, unknown> = { snowman_name, wish_message, updated_at: new Date().toISOString() };
+    if (new_pin) patch.pin_code = new_pin;
     let newPath: string | null = null;
     if (image instanceof File && image.size > 0) {
       if (image.size > MAX_IMAGE_BYTES) return json({ error: "ไฟล์รูปใหญ่เกินไป" }, 400);
