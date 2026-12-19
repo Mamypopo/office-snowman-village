@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import { BOSS, bossBaseDamage, buttWindow, type BossWeapon } from "@/lib/boss";
 import { ITEM_INFO } from "@/lib/constants";
@@ -23,22 +23,23 @@ const mmss = (ms: number) => {
 };
 
 /** แผงบอสไอเนสร่างยักษ์: เลือด · ก้นโผล่ / ไก่ / รุมยำ / คลั่ง · ตารางคนตีแรงสุด · ปุ่มตี */
-export default function BossPanel({
+function BossPanel({
   boss,
-  now,
+  clockOffset,
   inventory,
   myTotal,
-  cooldownLeft,
+  cooldownUntil,
   busy,
   blocked,
   onAttack,
 }: {
   boss: BossEvent;
-  /** เวลาเทียบนาฬิกาเซิร์ฟเวอร์แล้ว */
-  now: number;
+  /** นาฬิกาเซิร์ฟเวอร์ - นาฬิกาเครื่องนี้ (ms) */
+  clockOffset: number;
   inventory: Inventory;
   myTotal: number;
-  cooldownLeft: number;
+  /** ปาก้อนหิมะใส่บอสได้อีกครั้งเมื่อ (เวลาเครื่องนี้) */
+  cooldownUntil: number;
   busy: boolean;
   /** ตีไม่ได้เพราะอะไร (ไม่มีตุ๊กตา / ละลาย) */
   blocked: string | null;
@@ -46,6 +47,16 @@ export default function BossPanel({
 }) {
   const [open, setOpen] = useState(true);
   const active = boss.phase === "active";
+  // นาฬิกาของแผงเอง: เดินทุกครึ่งวินาทีเฉพาะแผงนี้ (ไม่ลากทั้งหน้าหมู่บ้านให้เรนเดอร์ตาม)
+  const [tick, setTick] = useState(() => Date.now());
+  const ticking = active || cooldownUntil > tick;
+  useEffect(() => {
+    if (!ticking) return;
+    const id = setInterval(() => setTick(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [ticking]);
+  const now = tick + clockOffset;
+  const cooldownLeft = Math.max(0, Math.ceil((cooldownUntil - tick) / 1000));
   const pct = Math.max(0, Math.min(100, (boss.hp / boss.max_hp) * 100));
   const butt = buttWindow(boss.started_at, now);
   const chicken = boss.chicken && boss.chicken.until > now ? boss.chicken : null;
@@ -160,3 +171,5 @@ export default function BossPanel({
     </div>
   );
 }
+
+export default memo(BossPanel);

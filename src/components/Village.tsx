@@ -16,6 +16,7 @@ import SnowmanGallery from "./SnowmanGallery";
 import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import BossPanel from "./BossPanel";
+import FxLayer, { fx } from "./FxLayer";
 import { BOSS, buttWindow, type BossWeapon } from "@/lib/boss";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
@@ -33,12 +34,6 @@ interface Toast {
   key: number;
   text: string;
   tone: "ok" | "warn" | "boom";
-}
-interface Projectile {
-  key: number;
-  emoji: string;
-  from: { x: number; y: number };
-  to: { x: number; y: number };
 }
 type AttackResp = {
   result: "HIT" | "MELTED" | "SHIELD_BROKEN";
@@ -95,10 +90,6 @@ export default function Village() {
   const [likedIds, setLikedIds] = useState<string[]>([]);
   const [hits, setHits] = useState<Record<string, HitFx>>({});
   const [highlight, setHighlight] = useState<string | null>(null);
-  const [projectiles, setProjectiles] = useState<Projectile[]>([]);
-  const [bursts, setBursts] = useState<{ key: number; x: number; y: number; emoji: string; big?: boolean }[]>([]);
-  /** ข้อความลอยบนจอ (ดาเมจใส่บอส) */
-  const [floats, setFloats] = useState<{ key: number; x: number; y: number; text: string; hot?: boolean }[]>([]);
   const [bossCdUntil, setBossCdUntil] = useState(0);
   /** ดาเมจของเราใส่บอสรอบนี้ (จำไว้ในเครื่อง) */
   const [bossMine, setBossMine] = useState<{ id: string; total: number }>({ id: "", total: 0 });
@@ -305,12 +296,8 @@ export default function Village() {
     }
     const to = { x: r.left + r.width / 2, y: r.top + r.height * 0.45 };
     const from = { x: window.innerWidth / 2 + (Math.random() - 0.5) * 120, y: window.innerHeight - 70 };
-    const key = Date.now();
-    setProjectiles((p) => [...p, { key, emoji, from, to }]);
-    await wait(650);
-    setProjectiles((p) => p.filter((x) => x.key !== key));
-    setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: emoji === "♨️" ? "💦" : emoji === "💨" ? "🌪️" : emoji === "🔥" ? "🔥" : "💥" }]);
-    setTimeout(() => setBursts((b) => b.filter((x) => x.key !== key)), 600);
+    await fx.fly(from, to, emoji);
+    fx.burst(to.x, to.y, emoji === "♨️" ? "💦" : emoji === "💨" ? "🌪️" : emoji === "🔥" ? "🔥" : "💥", false, 600);
   };
 
   const patchSnowman = (id: string, patch: Partial<PublicSnowman>) =>
@@ -390,12 +377,8 @@ export default function Village() {
       // จรวดพุ่งจากล่างจอไปจุดระเบิด
       const yr = yardRef.current.getBoundingClientRect();
       const to = { x: yr.left + (x / 100) * yr.width, y: yr.top + (y / 100) * yr.height };
-      const key = Date.now();
-      setProjectiles((p) => [...p, { key, emoji: "🚀", from: { x: window.innerWidth / 2, y: window.innerHeight - 70 }, to }]);
-      await wait(650);
-      setProjectiles((p) => p.filter((q) => q.key !== key));
-      setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: "💥", big: true }]);
-      setTimeout(() => setBursts((b) => b.filter((q) => q.key !== key)), 900);
+      await fx.fly({ x: window.innerWidth / 2, y: window.innerHeight - 70 }, to, "🚀");
+      fx.burst(to.x, to.y, "💥", true, 900);
       const t = Date.now();
       setHits((h) => {
         const next = { ...h };
@@ -789,14 +772,24 @@ export default function Village() {
   // ---------- 👀 การโจมตีของคนอื่น (ทุกเครื่องเห็น) + 🐕‍🦺 บอส ----------
   const boss = data?.boss ?? null;
   const bossActive = boss?.phase === "active";
-  const serverNow = now + clockOffset.current;
 
-  // นาฬิกาเดินทุกครึ่งวินาทีระหว่างบอสอยู่ (นับถอยหลังก้นโผล่ / ไก่ / หนี)
+  // ก้นโผล่ / กำลังกินไก่ (ใช้สั่งหมาในฉาก 3D) · ตรวจทุกครึ่งวินาที แต่ setState เฉพาะตอนค่าเปลี่ยนจริง
+  // (นาฬิกานับถอยหลังอยู่ใน BossPanel เอง ไม่ให้ทั้งหน้าเรนเดอร์ใหม่ทุก 0.5 วิ = ต้นเหตุแลคช่วงบอส)
+  const [buttNow, setButtNow] = useState(false);
+  const [chickenNow, setChickenNow] = useState(false);
+  const bossStart = boss?.started_at ?? 0;
+  const chickenUntil = boss?.chicken?.until ?? 0;
   useEffect(() => {
+    const check = () => {
+      const t = Date.now() + clockOffset.current;
+      setButtNow(bossActive && buttWindow(bossStart, t).active);
+      setChickenNow(chickenUntil > t);
+    };
+    check();
     if (!bossActive) return;
-    const id = setInterval(() => setNow(Date.now()), 500);
+    const id = setInterval(check, 500);
     return () => clearInterval(id);
-  }, [bossActive]);
+  }, [bossActive, bossStart, chickenUntil]);
 
   // ดาเมจของเราที่จำไว้ (เปลี่ยนรอบบอสแล้วเริ่มนับใหม่)
   useEffect(() => {
@@ -822,19 +815,11 @@ export default function Village() {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height * 0.45 };
   };
-  const floatText = (x: number, y: number, text: string, hot = false) => {
-    const key = Date.now() + Math.random();
-    setFloats((f) => [...f.slice(-12), { key, x: x + (Math.random() - 0.5) * 60, y, text, hot }]);
-    setTimeout(() => setFloats((f) => f.filter((q) => q.key !== key)), 1400);
-  };
+  const floatText = fx.float;
   /** ของพุ่งจากจุดหนึ่งไปอีกจุด แล้วแตกกระจาย */
   const flyBetween = async (from: { x: number; y: number }, to: { x: number; y: number }, emoji: string) => {
-    const key = Date.now() + Math.random();
-    setProjectiles((p) => [...p, { key, emoji, from, to }]);
-    await wait(650);
-    setProjectiles((p) => p.filter((x) => x.key !== key));
-    setBursts((b) => [...b, { key, x: to.x, y: to.y, emoji: emoji === "♨️" || emoji === "💦" ? "💦" : emoji === "💨" ? "🌪️" : emoji === "🔥" ? "🔥" : emoji === "🍗" ? "😋" : "💥", big: emoji === "🚀" }]);
-    setTimeout(() => setBursts((b) => b.filter((x) => x.key !== key)), 700);
+    await fx.fly(from, to, emoji);
+    fx.burst(to.x, to.y, emoji === "♨️" || emoji === "💦" ? "💦" : emoji === "💨" ? "🌪️" : emoji === "🔥" ? "🔥" : emoji === "🍗" ? "😋" : "💥", emoji === "🚀", 700);
   };
   const bottomPoint = () => ({ x: window.innerWidth / 2 + (Math.random() - 0.5) * 200, y: window.innerHeight - 60 });
   const hitText = (r: FxEvent["r"], d: number | undefined, by: string) =>
@@ -884,8 +869,6 @@ export default function Village() {
   }, [data?.fx]);
 
   // ฉาก 3D: หมาดำร่างยักษ์ตอนบอสอยู่ · หันก้นตอนก้นโผล่ · ก้มกินตอนล่อไก่
-  const buttNow = !!boss && bossActive && buttWindow(boss.started_at, serverNow).active;
-  const chickenNow = !!boss?.chicken && boss.chicken.until > serverNow;
   useEffect(() => {
     window.dispatchEvent(new CustomEvent<DogBossCue>(DOG_BOSS_EVENT, { detail: { active: bossActive, butt: buttNow, chicken: chickenNow } }));
   }, [bossActive, buttNow, chickenNow, scene3d]);
@@ -918,7 +901,6 @@ export default function Village() {
     })();
   }, [boss?.id, boss?.phase, identity, booting]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const bossCdLeft = Math.max(0, Math.ceil((bossCdUntil - now) / 1000));
   const attackBoss = async (w: BossWeapon) => {
     if (!identity || !boss) return;
     setBusy(true);
@@ -930,21 +912,24 @@ export default function Village() {
       if (w !== "snowball") setData((d) => (d ? { ...d, inventory: { ...d.inventory, [w]: Math.max(0, d.inventory[w] - 1) } } : d));
       if (r.cooldown) setBossCdUntil(Date.now() + r.cooldown * 1000);
       const to = bossPoint();
+      setBusy(false); // ปลดปุ่มทันทีที่เซิร์ฟเวอร์ตอบ ไม่ต้องรอแอนิเมชัน
       if (w === "chicken") {
         setData((d) => (d?.boss ? { ...d, boss: { ...d.boss, chicken: r.chicken ?? null } } : d));
+        showToast("🍗 ล่อไก่สำเร็จ! 30 วินาทีนี้ทุกคนตีแรง ×2", "boom");
         await flyBetween(bottomPoint(), to, "🍗");
         floatText(to.x, to.y - 40, "🍗 ไอเนสมัวกินไก่! ทุกคนตีแรง ×2", true);
-        showToast("🍗 ล่อไก่สำเร็จ! 30 วินาทีนี้ทุกคนตีแรง ×2", "boom");
       } else {
-        await flyBetween(bottomPoint(), to, FX_EMOJI[w]);
-        floatText(to.x, to.y - 30, `-${r.damage}${(r.tags ?? []).length ? ` ${(r.tags ?? []).join(" ")}` : ""}`, (r.mult ?? 1) > 1);
-        setData((d) => (d?.boss ? { ...d, boss: { ...d.boss, hp: r.hp ?? d.boss.hp } } : d));
         const next = { id: boss.id, total: r.my_total ?? 0 };
         setBossMine(next);
         localStorage.setItem(BOSS_DMG_KEY, JSON.stringify(next));
-        if (r.killed) showToast("🎯 คุณตีตัวสุดท้าย ปราบไอเนสร่างยักษ์สำเร็จ! ได้ถุงพิเศษเพิ่ม", "boom");
+        if (r.killed) {
+          showToast("🎯 คุณตีตัวสุดท้าย ปราบไอเนสร่างยักษ์สำเร็จ! ได้ถุงพิเศษเพิ่ม", "boom");
+          void refresh();
+        }
+        await flyBetween(bottomPoint(), to, FX_EMOJI[w]);
+        floatText(to.x, to.y - 30, `-${r.damage}${(r.tags ?? []).length ? ` ${(r.tags ?? []).join(" ")}` : ""}`, (r.mult ?? 1) > 1);
+        setData((d) => (d?.boss ? { ...d, boss: { ...d.boss, hp: Math.min(d.boss.hp, r.hp ?? d.boss.hp) } } : d));
       }
-      void refresh();
     } catch (e) {
       if (e instanceof ApiError) {
         if (typeof e.data.cooldown === "number") setBossCdUntil(Date.now() + e.data.cooldown * 1000);
@@ -955,12 +940,6 @@ export default function Village() {
       setBusy(false);
     }
   };
-  // คูลดาวน์ปาบอสเดินนาฬิกาด้วย (ตอนบอสไม่อยู่ไม่ต้อง)
-  useEffect(() => {
-    if (bossCdUntil <= Date.now() || bossActive) return;
-    const id = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [bossCdUntil, bossActive]);
 
   const placingSnowman = placing?.kind === "move" ? (snowmen.find((x) => x.id === placing.id) ?? null) : null;
   const moveProblem =
@@ -1272,59 +1251,16 @@ export default function Village() {
       {!booting && <Santa trigger={santaTrigger} onCatch={catchSanta} />}
       <Ticker items={data?.ticker ?? []} />
 
-      {/* อาวุธที่กำลังพุ่ง */}
-      {projectiles.map((p) => {
-        const peak = Math.min(p.from.y, p.to.y) - 160;
-        return (
-          <motion.div
-            key={p.key}
-            className="pointer-events-none fixed left-0 top-0 z-[75] text-4xl"
-            initial={{ x: p.from.x - 20, y: p.from.y - 20, scale: 0.5, rotate: 0 }}
-            animate={{
-              x: [p.from.x - 20, (p.from.x + p.to.x) / 2 - 20, p.to.x - 20],
-              y: [p.from.y - 20, peak, p.to.y - 20],
-              scale: [0.5, 1.25, 1],
-              rotate: p.emoji === "🚀" ? 0 : 540,
-            }}
-            transition={{ duration: 0.65, ease: "easeIn" }}
-          >
-            {p.emoji === "⚪" ? <span className="snowball" /> : p.emoji}
-          </motion.div>
-        );
-      })}
-      {bursts.map((b) => (
-        <motion.div
-          key={b.key}
-          className={`pointer-events-none fixed left-0 top-0 z-[76] ${b.big ? "text-8xl" : "text-5xl"}`}
-          initial={{ x: b.x - (b.big ? 48 : 24), y: b.y - (b.big ? 48 : 24), scale: 0.3, opacity: 1 }}
-          animate={{ scale: b.big ? 3 : 1.6, opacity: 0 }}
-          transition={{ duration: b.big ? 0.85 : 0.55 }}
-        >
-          {b.emoji}
-        </motion.div>
-      ))}
-
-      {floats.map((f) => (
-        <motion.div
-          key={f.key}
-          className={`pointer-events-none fixed left-0 top-0 z-[77] whitespace-nowrap font-display ${f.hot ? "text-2xl text-pink-600" : "text-lg text-[var(--berry)]"} [text-shadow:0_1px_0_#fff,0_0_8px_#fff]`}
-          initial={{ x: f.x, y: f.y, opacity: 0, scale: 0.6 }}
-          animate={{ y: f.y - 70, opacity: [0, 1, 1, 0], scale: 1 }}
-          transition={{ duration: 1.3, ease: "easeOut" }}
-          style={{ translateX: "-50%" }}
-        >
-          {f.text}
-        </motion.div>
-      ))}
+      <FxLayer />
 
       {/* 🐕‍🦺 บอสไอเนสร่างยักษ์ */}
       {boss && !booting && !placing && (
         <BossPanel
           boss={boss}
-          now={serverNow}
+          clockOffset={clockOffset.current}
           inventory={inventory}
           myTotal={bossMine.id === boss.id ? bossMine.total : 0}
-          cooldownLeft={bossCdLeft}
+          cooldownUntil={bossCdUntil}
           busy={busy}
           blocked={
             attackBlockOf(mine) === "no_snowman"
