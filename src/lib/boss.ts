@@ -7,7 +7,7 @@
  *  - 🍗 ล่อไก่: ใช้ไก่ทอด บอสมัวกิน 30 วิ ทุกคนตี ×2
  *  - 👊 รุมยำ: ใน 15 วิมีคนตี 3 คนขึ้นไป ×1.5
  *  - 😡 คลั่ง: เลือดลงถึงครึ่ง ฉี่ใส่ตุ๊กตาสุ่ม 3 ตัวทันที
- *  - 🎁 กองรางวัลรวม 1 ชิ้นต่อตุ๊กตา แบ่งตามสัดส่วนดาเมจ (ต้องตี ≥2% ของเลือด) + ผู้ปราบ +2 + ตีตัวสุดท้าย +1
+ *  - 🎁 กองรางวัลรวม 1.5 ชิ้นต่อตุ๊กตา แบ่งตามสัดส่วนดาเมจ (ต้องตี ≥2% ของเลือด) + ผู้ปราบ +2 + ตีตัวสุดท้าย +1
  */
 import { ROCKET, rollSantaItem, WEAPON_DAMAGE } from "./constants";
 import type { SantaItem, WeaponType } from "./types";
@@ -104,7 +104,7 @@ export function bossMultiplier(opts: { butt: boolean; chicken: boolean; combo: n
 }
 
 /**
- * 🎁 กองรางวัลรวม: ของทั้งรอบ = pool ชิ้น (1 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด) แบ่งตามสัดส่วนดาเมจ
+ * 🎁 กองรางวัลรวม: ของทั้งรอบ = pool ชิ้น (1.5 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด) แบ่งตามสัดส่วนดาเมจ
  *  - ต้องตีอย่างน้อย 2% ของเลือดบอสถึงจะได้ส่วนแบ่ง (ได้อย่างน้อย 1 ชิ้น) · ปัดเศษแบบ largest remainder
  *  - ผู้ปราบ (แรงสุด) +2 ชิ้น · ตีตัวสุดท้าย +1 ชิ้น
  * ของทั้งเซิร์ฟเวอร์จึงมีเพดาน คนมาตีเยอะแค่ไหนก็ไม่เฟ้อ · players: key = ตัวระบุผู้เล่น (uuid)
@@ -143,8 +143,8 @@ export function bossRewards(
   return { rewards: out, champion: top };
 }
 
-/** ขนาดกองรางวัล: 1 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด (ขั้นต่ำ 5) */
-export const bossPool = (alive: number) => Math.max(5, alive);
+/** ขนาดกองรางวัล: 1.5 ชิ้นต่อตุ๊กตาที่ยืนตอนบอสเกิด (ขั้นต่ำ 8) */
+export const bossPool = (alive: number) => Math.max(8, Math.round(alive * 1.5));
 
 export function bossTicker(kind: "spawn" | "rage" | "won" | "fled" | "chicken", a?: string, b?: string) {
   switch (kind) {
