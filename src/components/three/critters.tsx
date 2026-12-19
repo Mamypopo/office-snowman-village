@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useRef } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useFrame, useThree } from "@react-three/fiber";
 import { RoundedBox } from "@react-three/drei";
 import { RoundedBoxGeometry } from "three/examples/jsm/geometries/RoundedBoxGeometry.js";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import * as THREE from "three";
 import { CLAY, glowTexture, SoftShadow } from "./soft";
+import { DOG_RUN_EVENT, type DogRunCue } from "@/lib/constants";
 
 /**
  * ของตกแต่งที่มีชีวิตในฉาก สไตล์ดินปั้น
  *  - Person: คนตัวจิ๋วใส่หมวกไหมพรม (ยืนโบกมือ / นั่งเชียร์)
  *  - Grandstand: อัฒจันทร์เชียร์ที่นั่งฝั่งเดียว มีหลังคา ป้ายเชียร์ ธงราว และคนดูทำ "คลื่นเชียร์"
- *  - Dog: หมาดำเดินเล่นรอบลาน แวะดมพื้น กระดิกหาง เห่า "โฮ่ง!" และทิ้งรอยเท้าบนหิมะ
+ *  - Dog: หมาดำ (น้องไอเนส) เดินเล่นรอบลาน แวะดมพื้น กระดิกหาง เห่า "โฮ่ง!" ทิ้งรอยเท้าบนหิมะ
+ *    และเมื่อได้ DOG_RUN_EVENT จะวิ่งไปยกขาฉี่ใส่ตุ๊กตาเป้าหมาย แล้วเดินกลับเส้นทางเดิม
  */
 
 type V3 = [number, number, number];
@@ -614,10 +616,30 @@ function drawBubble(g: CanvasRenderingContext2D, fam: string, lines: string[], p
   lines.forEach((l, i) => g.fillText(l, cx, y0 + i * lh));
 }
 const DOG_SPEED = 1.5;
+/** ความเร็วตอนเดินกลับเส้นทางหลังฉี่เสร็จ */
+const DOG_HOME_SPEED = 2.4;
+/** ระยะกันชนต้นคริสต์มาสตอนวิ่งตัดลาน (เท่ากับขอบเส้นทางเดินเล่น) */
+const DOG_TREE_GAP = 4.7;
+/** เม็ดฉี่ที่ลอยอยู่พร้อมกันได้ */
+const PEE = 36;
+/** ยกขาฉี่นานเท่าไร (วินาที) */
+const PEE_SEC = 2.8;
+
+type DogMode = "walk" | "sniff" | "bark" | "run" | "pee" | "home";
+type Bubble = "bark" | "ask" | "run" | "pee";
+const BUBBLE_SIZE: Record<Bubble, [number, number]> = {
+  bark: [1.45, 1.13],
+  ask: [2.3, 1.61],
+  run: [2.3, 1.15],
+  pee: [2.3, 1.15],
+};
 
 export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }) {
   const curve = useMemo(() => new THREE.CatmullRomCurve3(route, true, "centripetal", 0.5), [route]);
   const length = useMemo(() => curve.getLength(), [curve]);
+  /** กลางลาน (ต้นคริสต์มาส) = จุดศูนย์กลางเส้นทาง */
+  const center = useMemo(() => route.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / Math.max(1, route.length)).setY(0), [route]);
+  const { camera, gl } = useThree();
 
   const root = useRef<THREE.Group>(null);
   const body = useRef<THREE.Group>(null);
@@ -626,13 +648,16 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
   const legs = useRef<(THREE.Group | null)[]>([]);
   const bark = useRef<THREE.Sprite>(null);
   const prints = useRef<THREE.InstancedMesh>(null);
+  const pee = useRef<THREE.InstancedMesh>(null);
+  const puddle = useRef<THREE.Mesh>(null);
 
   const st = useRef({
     u: 0,
     walk: 0,
-    mode: "walk" as "walk" | "sniff" | "bark",
-    ask: false,
+    mode: "walk" as DogMode,
+    bubble: "bark" as Bubble,
     until: 6,
+    now: 0,
     lastPrint: 0,
     printIdx: 0,
     side: 1,
@@ -640,84 +665,268 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
     pos: Array.from({ length: PRINTS }, () => new THREE.Vector3()),
     rot: new Float32Array(PRINTS),
     rand: rng(1234),
+    /** วิ่งไปหาเป้า: เส้นโค้ง bezier from → ctrl → to ภายในเวลา t0..t1 */
+    chase: null as null | { from: THREE.Vector3; ctrl: THREE.Vector3; to: THREE.Vector3; aim: THREE.Vector3; t0: number; t1: number },
+    peeT0: 0,
+    home: new THREE.Vector3(),
+    drops: Array.from({ length: PEE }, () => ({ p: new THREE.Vector3(), v: new THREE.Vector3(), alive: false })),
+    dropIdx: 0,
+    lastDrop: 0,
+    puddleT: -99,
   });
 
-  // คำพูดของน้องเนส: เห่าสั้นๆ หรือขอไก่
+  // คำพูดของน้องเนส: เห่าสั้นๆ / ขอไก่ / ตอนออกล่า
   const barkTex = useTextTex(256, 200, (g, fam) => drawBubble(g, fam, ["โฮ่ง!"], 64), "bark2");
   const askTex = useTextTex(400, 280, (g, fam) => drawBubble(g, fam, ["มีไก่ 🍗", "ให้เนสไหม?"], 54), "ask-chicken2");
+  const runTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["ไอเนสมาแล้ว!"], 56), "ines-run");
+  const peeTex = useTextTex(400, 200, (g, fam) => drawBubble(g, fam, ["ฉี่ใส่ซะเลย 💦"], 52), "ines-pee");
   const bubbleMat = useRef<THREE.SpriteMaterial>(null);
+  const texOf = { bark: barkTex, ask: askTex, run: runTex, pee: peeTex };
+  const texRef = useRef(texOf);
+  texRef.current = texOf;
+  const setBubble = (b: Bubble) => {
+    st.current.bubble = b;
+    const m = bubbleMat.current;
+    if (m) {
+      m.map = texRef.current[b];
+      m.needsUpdate = true;
+    }
+  };
 
-  const tmp = useMemo(() => ({ o: new THREE.Object3D(), p: new THREE.Vector3(), tan: new THREE.Vector3() }), []);
+  const tmp = useMemo(
+    () => ({ o: new THREE.Object3D(), p: new THREE.Vector3(), tan: new THREE.Vector3(), a: new THREE.Vector3(), b: new THREE.Vector3() }),
+    [],
+  );
+
+  // 🐕 รับคำสั่งจากหน้าเว็บ: วิ่งไปฉี่ใส่ตุ๊กตา (พิกัดบนจอ → จุดบนพื้นหิมะ)
+  useEffect(() => {
+    const ray = new THREE.Raycaster();
+    const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const onGround = (x: number, y: number) => {
+      const r = gl.domElement.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, 1 - ((y - r.top) / r.height) * 2), camera);
+      return ray.ray.intersectPlane(plane, new THREE.Vector3());
+    };
+    const onRun = (e: Event) => {
+      const cue = (e as CustomEvent<DogRunCue>).detail;
+      const r = root.current;
+      if (!cue || !r) return;
+      const to = onGround(cue.stand.x, cue.stand.y);
+      const tgt = onGround(cue.target.x, cue.target.y);
+      if (!to || !tgt) return;
+      const s = st.current;
+      const from = r.position.clone().setY(0);
+      // วิ่งอ้อมต้นคริสต์มาส: ถ้ากลางทางชนลานต้นไม้ ดันจุดกลางออกไปขอบลาน
+      const mid = from.clone().lerp(to, 0.5);
+      const off = mid.clone().sub(center).setY(0);
+      if (off.length() < DOG_TREE_GAP) {
+        if (off.lengthSq() < 1e-4) off.set(0, 0, 1);
+        mid.copy(center).add(off.setLength(DOG_TREE_GAP));
+      }
+      // quadratic bezier ที่ผ่าน mid ตอน k = 0.5
+      const ctrl = mid.clone().multiplyScalar(2).sub(from.clone().add(to).multiplyScalar(0.5));
+      const aim = tgt.clone().sub(to).setY(0);
+      if (aim.lengthSq() < 0.04) aim.set(to.x > center.x ? -1 : 1, 0, 0);
+      aim.normalize();
+      s.chase = { from, ctrl, to, aim, t0: s.now, t1: s.now + Math.max(1.2, cue.strikeInMs / 1000) };
+      s.mode = "run";
+      setBubble("run");
+    };
+    window.addEventListener(DOG_RUN_EVENT, onRun);
+    return () => window.removeEventListener(DOG_RUN_EVENT, onRun);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [camera, gl, center]);
 
   useFrame(({ clock }, dt) => {
     const s = st.current;
     const t = clock.elapsedTime;
+    s.now = t;
     const d = Math.min(dt, 0.05);
     const r = root.current;
     if (!r) return;
+    const L = legs.current;
+    let yaw = r.rotation.y;
+    let stride = 0; // ความแรงการก้าวขา
+    let turn = 8;
 
-    // สลับโหมด: เดิน ↔ หยุดดมพื้น / หยุดเห่า
-    if (t > s.until) {
-      if (s.mode === "walk") {
-        s.mode = s.rand() < 0.4 ? "sniff" : "bark";
-        s.ask = s.mode === "bark" && s.rand() < 0.5;
-        s.until = t + (s.mode === "bark" ? (s.ask ? 3.4 : 2.2) : 2.6);
-        const m = bubbleMat.current;
-        if (m && s.mode === "bark") {
-          m.map = s.ask ? askTex : barkTex;
-          m.needsUpdate = true;
+    if (s.mode === "walk" || s.mode === "sniff" || s.mode === "bark") {
+      // สลับโหมด: เดิน ↔ หยุดดมพื้น / หยุดเห่า
+      if (t > s.until) {
+        if (s.mode === "walk") {
+          s.mode = s.rand() < 0.4 ? "sniff" : "bark";
+          const ask = s.mode === "bark" && s.rand() < 0.5;
+          s.until = t + (s.mode === "bark" ? (ask ? 3.4 : 2.2) : 2.6);
+          if (s.mode === "bark") setBubble(ask ? "ask" : "bark");
+        } else {
+          s.mode = "walk";
+          s.until = t + 7 + s.rand() * 8;
         }
-      } else {
-        s.mode = "walk";
-        s.until = t + 7 + s.rand() * 8;
       }
-    }
-    const walking = s.mode === "walk";
-    if (walking) {
-      s.u = (s.u + (DOG_SPEED * d) / length) % 1;
-      s.walk += d * 11;
+      if (s.mode === "walk") {
+        s.u = (s.u + (DOG_SPEED * d) / length) % 1;
+        s.walk += d * 11;
+        stride = 0.5;
+      }
+      curve.getPointAt(s.u, tmp.p);
+      curve.getTangentAt(s.u, tmp.tan);
+      r.position.set(tmp.p.x, 0, tmp.p.z);
+      yaw = Math.atan2(tmp.tan.x, tmp.tan.z);
+    } else if (s.mode === "run" && s.chase) {
+      // วิ่งตะบึงไปหาเป้า (เร่ง-ผ่อนต้น/ท้าย)
+      const c = s.chase;
+      const k = Math.min(1, (t - c.t0) / Math.max(0.01, c.t1 - c.t0));
+      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
+      const q = 1 - e;
+      r.position.set(
+        q * q * c.from.x + 2 * q * e * c.ctrl.x + e * e * c.to.x,
+        0,
+        q * q * c.from.z + 2 * q * e * c.ctrl.z + e * e * c.to.z,
+      );
+      tmp.tan.set(2 * q * (c.ctrl.x - c.from.x) + 2 * e * (c.to.x - c.ctrl.x), 0, 2 * q * (c.ctrl.z - c.from.z) + 2 * e * (c.to.z - c.ctrl.z));
+      if (tmp.tan.lengthSq() > 1e-6) yaw = Math.atan2(tmp.tan.x, tmp.tan.z);
+      s.walk += d * 24;
+      stride = 0.85;
+      turn = 10;
+      if (k >= 1) {
+        s.mode = "pee";
+        s.peeT0 = t;
+        s.lastDrop = t;
+        setBubble("pee");
+      }
+    } else if (s.mode === "pee" && s.chase) {
+      // หันก้นให้ตุ๊กตา ยกขาหลังข้างที่หันเข้ากล้อง
+      const c = s.chase;
+      r.position.set(c.to.x, 0, c.to.z);
+      // หันก้นให้ตุ๊กตา แต่บิดหน้าเฉียงเข้ากล้องนิดๆ ให้เห็นขาที่ยก
+      yaw = Math.atan2(-c.aim.x, -c.aim.z + 0.75);
+      const pt = t - s.peeT0;
+      if (pt > 0.35 && pt < PEE_SEC - 0.4 && t - s.lastDrop > 0.035) {
+        s.lastDrop = t;
+        const dr = s.drops[s.dropIdx];
+        s.dropIdx = (s.dropIdx + 1) % PEE;
+        dr.alive = true;
+        dr.p.set(r.position.x + c.aim.x * 0.6, 0.5, r.position.z + c.aim.z * 0.6);
+        dr.v.set(c.aim.x * 2.4 + (Math.random() - 0.5) * 0.25, 1.9 + Math.random() * 0.3, c.aim.z * 2.4 + (Math.random() - 0.5) * 0.25);
+        if (s.puddleT < s.peeT0) {
+          s.puddleT = t + 0.4;
+          puddle.current?.position.set(r.position.x + c.aim.x * 1.45, 0.03, r.position.z + c.aim.z * 1.45);
+        }
+      }
+      if (pt > PEE_SEC) {
+        // กลับไปเดินเล่นต่อที่จุดใกล้สุดบนเส้นทาง
+        let best = 0;
+        let bestD = Infinity;
+        for (let i = 0; i < 96; i++) {
+          curve.getPointAt(i / 96, tmp.a);
+          const dd = tmp.a.distanceToSquared(r.position);
+          if (dd < bestD) {
+            bestD = dd;
+            best = i / 96;
+          }
+        }
+        s.u = best;
+        curve.getPointAt(best, s.home);
+        s.home.setY(0);
+        s.mode = "home";
+        s.chase = null;
+      }
+    } else if (s.mode === "home") {
+      tmp.a.copy(s.home).sub(r.position).setY(0);
+      const dist = tmp.a.length();
+      if (dist < 0.08) {
+        s.mode = "walk";
+        s.until = t + 5 + s.rand() * 5;
+      } else {
+        r.position.addScaledVector(tmp.a.normalize(), Math.min(dist, DOG_HOME_SPEED * d));
+        yaw = Math.atan2(tmp.a.x, tmp.a.z);
+        s.walk += d * 14;
+        stride = 0.55;
+      }
+    } else {
+      s.mode = "walk";
     }
 
-    curve.getPointAt(s.u, tmp.p);
-    curve.getTangentAt(s.u, tmp.tan);
-    r.position.set(tmp.p.x, 0, tmp.p.z);
-    const yaw = Math.atan2(tmp.tan.x, tmp.tan.z);
     // หันตัวแบบนุ่มๆ
     let dy = yaw - r.rotation.y;
     dy = Math.atan2(Math.sin(dy), Math.cos(dy));
-    r.rotation.y += dy * Math.min(1, d * 8);
+    r.rotation.y += dy * Math.min(1, d * turn);
 
-    const sw = walking ? Math.sin(s.walk) * 0.5 : 0;
-    const L = legs.current;
+    const moving = stride > 0;
+    const sw = moving ? Math.sin(s.walk) * stride : 0;
     if (L[0]) L[0].rotation.x = sw;
     if (L[3]) L[3].rotation.x = sw;
     if (L[1]) L[1].rotation.x = -sw;
     if (L[2]) L[2].rotation.x = -sw;
-    if (body.current) body.current.position.y = walking ? Math.abs(Math.sin(s.walk)) * 0.05 : 0;
+    // ยกขาฉี่: ขาหลังข้างที่หันเข้าหากล้อง (แกน x ของตัวหมาชี้มา +z = เข้ากล้อง)
+    const lift = s.mode === "pee" ? Math.min(1, (t - s.peeT0) / 0.3) * (t - s.peeT0 > PEE_SEC - 0.3 ? Math.max(0, (PEE_SEC - (t - s.peeT0)) / 0.3) : 1) : 0;
+    const camSide = -Math.sin(r.rotation.y) > 0 ? 3 : 2;
+    for (const i of [2, 3]) {
+      const lg = L[i];
+      if (lg) lg.rotation.z = i === camSide ? lift * (i === 3 ? 1.4 : -1.4) : 0;
+    }
+    if (body.current) {
+      body.current.position.y = moving ? Math.abs(Math.sin(s.walk)) * (s.mode === "run" ? 0.09 : 0.05) : 0;
+      body.current.rotation.z = (camSide === 3 ? 1 : -1) * lift * 0.12;
+    }
     if (head.current) {
-      head.current.rotation.x = s.mode === "sniff" ? 0.55 + Math.sin(t * 14) * 0.06 : s.mode === "bark" ? -0.25 + Math.max(0, Math.sin(t * 9)) * -0.15 : Math.sin(s.walk * 0.5) * 0.05;
+      head.current.rotation.x =
+        s.mode === "sniff"
+          ? 0.55 + Math.sin(t * 14) * 0.06
+          : s.mode === "bark"
+            ? -0.25 + Math.max(0, Math.sin(t * 9)) * -0.15
+            : s.mode === "pee"
+              ? -0.3
+              : s.mode === "run"
+                ? 0.12 + Math.sin(s.walk) * 0.06
+                : Math.sin(s.walk * 0.5) * 0.05;
       head.current.rotation.z = s.mode === "bark" ? Math.sin(t * 3) * 0.12 : 0;
     }
-    if (tail.current) tail.current.rotation.y = Math.sin(t * (walking ? 8 : 16)) * (walking ? 0.35 : 0.6);
+    if (tail.current) tail.current.rotation.y = Math.sin(t * (moving ? 8 : 16)) * (moving ? 0.35 : 0.6) * (s.mode === "run" || s.mode === "pee" ? 1.4 : 1);
 
-    // ฟองคำพูด "โฮ่ง!"
+    // ฟองคำพูด
     const b = bark.current;
     if (b) {
-      const on = s.mode === "bark";
+      const on = s.mode === "bark" || s.mode === "run" || (s.mode === "pee" && t - s.peeT0 < 1.0);
       // เด้งตอนโผล่ แล้วลอยขึ้นลงเบาๆ (ไม่กระพริบขยายตลอด)
       const k = on ? 1 : 0;
-      const sw = s.ask ? 2.3 : 1.45;
-      const sh = s.ask ? 1.61 : 1.13;
-      b.scale.lerp(tmp.p.set(sw * k, sh * k, 1), Math.min(1, d * 12));
+      const [bw, bh] = BUBBLE_SIZE[s.bubble];
+      b.scale.lerp(tmp.p.set(bw * k, bh * k, 1), Math.min(1, d * 12));
       b.visible = b.scale.x > 0.02;
       b.position.y = 1.35 + b.scale.y / 2 + Math.sin(t * 3) * 0.04;
       if (bubbleMat.current) bubbleMat.current.rotation = on ? Math.sin(t * 2.4) * 0.04 : 0;
     }
 
+    // 💦 เม็ดฉี่โค้งลงพื้น + แอ่งเหลืองบนหิมะ (ค่อยๆ จาง)
+    const pm2 = pee.current;
+    if (pm2) {
+      for (let i = 0; i < PEE; i++) {
+        const dr = s.drops[i];
+        if (dr.alive) {
+          dr.v.y -= 9.8 * d;
+          dr.p.addScaledVector(dr.v, d);
+          if (dr.p.y < 0.04) dr.alive = false;
+        }
+        tmp.o.position.copy(dr.p);
+        tmp.o.rotation.set(0, 0, 0);
+        tmp.o.scale.setScalar(dr.alive ? 1 : 0);
+        tmp.o.updateMatrix();
+        pm2.setMatrixAt(i, tmp.o.matrix);
+      }
+      pm2.instanceMatrix.needsUpdate = true;
+    }
+    const pd = puddle.current;
+    if (pd) {
+      const age = t - s.puddleT;
+      const k = age < 0 ? 0 : age < 2 ? age / 2 : Math.max(0, 1 - (age - 2) / 25);
+      pd.visible = k > 0.01;
+      pd.scale.set(k, k * 0.75, 1);
+    }
+
     // รอยเท้าบนหิมะ (ค่อยๆ จางหาย)
     const pm = prints.current;
     if (pm) {
-      if (walking && s.walk - s.lastPrint > Math.PI) {
+      if (moving && s.walk - s.lastPrint > Math.PI) {
         s.lastPrint = s.walk;
         s.side = -s.side;
         const i = s.printIdx;
@@ -750,6 +959,16 @@ export function Dog({ route, night }: { route: THREE.Vector3[]; night: boolean }
         <circleGeometry args={[0.07, 10]} />
         <meshBasicMaterial color={night ? "#5a6aa8" : "#b8c6e6"} transparent opacity={0.75} depthWrite={false} toneMapped={false} />
       </instancedMesh>
+
+      {/* 💦 เม็ดฉี่ + แอ่งเหลืองบนหิมะ */}
+      <instancedMesh ref={pee} args={[undefined, undefined, PEE]} frustumCulled={false}>
+        <sphereGeometry args={[0.075, 8, 6]} />
+        <meshBasicMaterial color="#ffc61a" toneMapped={false} />
+      </instancedMesh>
+      <mesh ref={puddle} rotation={[-Math.PI / 2, 0, 0]} visible={false} renderOrder={2}>
+        <circleGeometry args={[0.5, 24]} />
+        <meshBasicMaterial color="#f2c53d" transparent opacity={0.55} depthWrite={false} toneMapped={false} />
+      </mesh>
 
       <group ref={root} scale={1.25}>
         <SoftShadow position={[0, 0, 0]} size={[1.0, 1.3]} opacity={0.42} />

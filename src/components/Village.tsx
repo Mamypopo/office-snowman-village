@@ -17,7 +17,7 @@ import Leaderboard from "./Leaderboard";
 import IdentityModal from "./IdentityModal";
 import { DEMO_COUNTS, demoCount, gotoDemo } from "@/lib/demo";
 import { api, ApiError, loadIdentity, loadLikedToday, loadNight, saveIdentity, saveLikedToday, saveNight, uuidv4 } from "@/lib/client";
-import { depthScale, DOG, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets, santaBagName } from "@/lib/constants";
+import { depthScale, DOG, DOG_RUN_EVENT, type DogRunCue, EMPTY_INVENTORY, ITEM_INFO, placeProblem, POLL_INTERVAL_MS, resolveLayout, ROCKET, rocketTargets, santaBagName } from "@/lib/constants";
 import type { Identity, Inventory, PublicSnowman, SantaItem, VillageResponse, WeaponType } from "@/lib/types";
 
 const INV_KEY = "osv_inventory";
@@ -723,6 +723,24 @@ export default function Village() {
       dogShown.current = { id: dog.id, resolved: false };
       // ยืนข้างๆ ตุ๊กตา (ไม่ทับตัว) แล้วยกขาใส่
       const side = to.x > 50 ? -1 : 1;
+      // ฉาก 3D: ให้หมาดำตัวจริงในฉากวิ่งไปเอง (ส่งพิกัดบนจอไป ฉาก 3D แปลงเป็นจุดบนพื้นหิมะ)
+      const yard = yardRef.current;
+      if (scene3d && yard) {
+        const yr = yard.getBoundingClientRect();
+        const px = (p: { x: number; y: number }) => ({ x: yr.left + (p.x / 100) * yr.width, y: yr.top + (p.y / 100) * yr.height });
+        const target = px(to);
+        let stand = px({ x: to.x + side * 3, y: to.y + 1.5 });
+        // ตุ๊กตาบนแท่น: แท่น (HTML) บังพื้นด้านหลัง → ยืนข้างแท่นด้านนอกแทน
+        const podium = yard.querySelector<HTMLElement>(`.podium-spot [data-snowman-id="${dog.target_id}"]`)?.closest<HTMLElement>(".podium-spot")?.parentElement;
+        if (top3Ids.has(dog.target_id) && podium) {
+          const pr = podium.getBoundingClientRect();
+          const left = target.x < pr.left + pr.width / 2;
+          stand = { x: left ? pr.left - 28 : pr.right + 28, y: pr.bottom - 6 };
+          target.y = pr.bottom - 6;
+        }
+        const cue: DogRunCue = { id: dog.id, stand, target, strikeInMs: left };
+        window.dispatchEvent(new CustomEvent<DogRunCue>(DOG_RUN_EVENT, { detail: cue }));
+      }
       setDogRun({
         id: dog.id,
         targetId: dog.target_id,
@@ -938,8 +956,8 @@ export default function Village() {
               </div>
             ))}
 
-            {/* 🐕 หมาไอเนสวิ่งไปฉี่ */}
-            {dogRun && (
+            {/* 🐕 หมาไอเนสวิ่งไปฉี่ (ฉาก 2D เท่านั้น · ฉาก 3D ใช้หมาดำในฉากแทน) */}
+            {dogRun && !scene3d && (
               <motion.div
                 key={dogRun.id}
                 className="pointer-events-none absolute"

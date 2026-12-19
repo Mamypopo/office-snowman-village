@@ -276,6 +276,19 @@ export const DOG = {
   runMs: 8_000,
 };
 
+/** สั่งหมาดำในฉาก 3D วิ่งไปฉี่ (window CustomEvent<DogRunCue>) */
+export const DOG_RUN_EVENT = "ines:run";
+/** พิกัดเป็นพิกเซลบนจอ (clientX/Y) · ฉาก 3D แปลงเป็นจุดบนพื้นหิมะเอง */
+export interface DogRunCue {
+  id: string;
+  /** จุดที่หมายืนยกขา (ข้างตุ๊กตา) */
+  stand: { x: number; y: number };
+  /** โคนตุ๊กตาเป้าหมาย (ทิศที่ฉี่พุ่งไป) */
+  target: { x: number; y: number };
+  /** อีกกี่ ms ถึงเวลาฉี่ */
+  strikeInMs: number;
+}
+
 /** สถานะหมาที่เก็บไว้ (Redis / โหมดตัวอย่าง) */
 export interface DogState {
   id: string;
